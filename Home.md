@@ -1,4 +1,4 @@
-Welcome to the warnastrophy wiki!
+Welcome to the Warnastrophy wiki!
 
 ## Table of Contents
 ## Conventions
