@@ -37,17 +37,17 @@ Welcome to the Warnastrophy wiki!
 
 - **Coach** : via Discord.
 - **Équipe** : canal WhatsApp.
-- **Daily Scrum** : 2 fois par semaine sur Discord.
+- **Daily Scrum** : 2 times week on discord.
 
-### Processus de contribution (CLI)
+### Contribution Process (CLI)
 
-- **Pull Request** : au moins 1 review requise.
-- **Tests** : tous les tests doivent passer, couverture minimale de 80%.
+- **Pull Request** : at least 1 review required.
+- **Tests** : all tests must pass with a minimal coverage of 80%.
 
-### Outils
+### Tools
 
-- **SonarCloud** : analyse de la qualité du code et de la couverture des tests.
-- **CI/CD** : automatisation via GitHub Actions.
+- **SonarCloud** : Code quality and coverage analysis.
+- **CI/CD** : Github Actions automation.
 
 #### Actions
 
