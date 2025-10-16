@@ -30,6 +30,7 @@ Voici la section "Conventions" à ajouter au wiki GitHub :
 ### Branches
 - Convention: `feature/prefix-descriptive-name` (e.g., `fix/map-crash-bug`).
 ## Organisation
+
 ## Users
 ## Figma
 ## Architecture
