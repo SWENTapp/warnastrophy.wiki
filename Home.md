@@ -2,11 +2,6 @@ Welcome to the Warnastrophy wiki!
 
 ## Table of Contents
 ## Conventions
-Voici la section "Conventions" à ajouter au wiki GitHub :
-
----
-
-## Conventions
 ### Commit types
 
 - `feat:` Adds a new feature (corresponds to a minor version bump).
@@ -29,10 +24,6 @@ Voici la section "Conventions" à ajouter au wiki GitHub :
 
 ### Branches
 - Convention: `feature/prefix-descriptive-name` (e.g., `fix/map-crash-bug`).
-## Organisation
-Voici comment tu peux structurer la partie **Organisation** du wiki :
-
----
 
 ## Organisation
 
@@ -58,9 +49,7 @@ Voici comment tu peux structurer la partie **Organisation** du wiki :
 - **SonarCloud** : analyse de la qualité du code et de la couverture des tests.
 - **CI/CD** : automatisation via GitHub Actions.
 
-#### Android CI
-
-Here is the translation:
+#### Actions
 
 **Build Signed Release APK**  
 Automates the creation of a signed Android APK for production:  
@@ -78,7 +67,10 @@ Automates continuous integration on each push or PR:
 - Generates and uploads the coverage report.
 - Sends results to SonarCloud for quality analysis.
 ## Users
+Warnastophy is intended for any user, but is especially useful for those living in dangerous areas or visiting risky places, such as climbing sites, off-piste zones, or regions affected by natural disasters.
 ## Figma
+-figma of warnastophy: https://www.figma.com/team_invite/redeem/NSv7YeZKUNalLSsFQN0U6O
 ## Architecture
+
 ## Credits
 Some sections of this documentation were generated using [ChatGPT](https://chatgpt.com/), an AI language model developed by OpenAI, to improve readability and detail.
