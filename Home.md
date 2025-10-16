@@ -30,7 +30,53 @@ Voici la section "Conventions" à ajouter au wiki GitHub :
 ### Branches
 - Convention: `feature/prefix-descriptive-name` (e.g., `fix/map-crash-bug`).
 ## Organisation
+Voici comment tu peux structurer la partie **Organisation** du wiki :
 
+---
+
+## Organisation
+
+### Méthode de travail
+
+- **Scrum** : gestion agile par sprints.
+- **Product Owner** et **Scrum Master** : 1 de chaque par sprint, rôles tournants à chaque sprint.
+- **Maintainers** : 3 coachs (Jérémy, Luna, Professeur Candea).
+
+### Communication
+
+- **Coach** : via Discord.
+- **Équipe** : canal WhatsApp.
+- **Daily Scrum** : 2 fois par semaine sur Discord.
+
+### Processus de contribution (CLI)
+
+- **Pull Request** : au moins 1 review requise.
+- **Tests** : tous les tests doivent passer, couverture minimale de 80%.
+
+### Outils
+
+- **SonarCloud** : analyse de la qualité du code et de la couverture des tests.
+- **CI/CD** : automatisation via GitHub Actions.
+
+#### Android CI
+
+Here is the translation:
+
+**Build Signed Release APK**  
+Automates the creation of a signed Android APK for production:  
+- Triggered on push or manually.
+- Retrieves secrets (keystore, Firebase config, local properties).
+- Builds the signed APK with Gradle.
+- Uploads the APK as a downloadable artifact.
+
+**Android CI**  
+Automates continuous integration on each push or PR:  
+- Prepares the environment (JDK, caches, secrets).
+- Checks code formatting.
+- Builds the application.
+- Runs unit and instrumentation tests.
+- Generates and uploads the coverage report.
+- Sends results to SonarCloud for quality analysis.
 ## Users
 ## Figma
 ## Architecture
