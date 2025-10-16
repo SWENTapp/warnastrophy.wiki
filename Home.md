@@ -35,9 +35,9 @@ Welcome to the Warnastrophy wiki!
 
 ### Communication
 
-- **Coach** : via Discord.
-- **Équipe** : canal WhatsApp.
-- **Daily Scrum** : 2 times week on discord.
+- **Coach** : Discord.
+- **Équipe** : WhatsApp canal.
+- **Daily Scrum** : 2 times a week on discord.
 
 ### Contribution Process (CLI)
 
