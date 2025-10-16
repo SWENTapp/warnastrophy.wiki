@@ -69,8 +69,10 @@ Automates continuous integration on each push or PR:
 ## Users
 Warnastophy is intended for any user, but is especially useful for those living in dangerous areas or visiting risky places, such as climbing sites, off-piste zones, or regions affected by natural disasters.
 ## Figma
--figma of warnastophy: https://www.figma.com/team_invite/redeem/NSv7YeZKUNalLSsFQN0U6O
+**link**
+- figma of warnastophy: https://www.figma.com/team_invite/redeem/NSv7YeZKUNalLSsFQN0U6O
 ## Architecture
+<img width="1012" height="792" alt="image" src="https://github.com/user-attachments/assets/ebebd4d5-0519-4660-b477-8139778396a4" />
 
 ## Credits
 Some sections of this documentation were generated using [ChatGPT](https://chatgpt.com/), an AI language model developed by OpenAI, to improve readability and detail.
