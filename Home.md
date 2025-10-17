@@ -27,16 +27,16 @@ Welcome to the Warnastrophy wiki!
 
 ## Organisation
 
-### Méthode de travail
+### Working method
 
-- **Scrum** : gestion agile par sprints.
-- **Product Owner** et **Scrum Master** : 1 de chaque par sprint, rôles tournants à chaque sprint.
-- **Maintainers** : 3 coachs (Jérémy, Luna, Professeur Candea).
+- **Scrum** : agile sprint management.
+- **Product Owner** et **Scrum Master** : 1 for each sprint, rotating roles in each sprint.
+- **Maintainers** : 3 coachs (Jérémy, Luna, Professor Candea).
 
 ### Communication
 
 - **Coach** : Discord.
-- **Équipe** : WhatsApp canal.
+- **Team** : WhatsApp canal.
 - **Daily Scrum** : 2 times a week on discord.
 
 ### Contribution Process (CLI)
