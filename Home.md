@@ -72,7 +72,7 @@ Warnastophy is intended for any user, but is especially useful for those living 
 **link**
 - figma of warnastophy: https://www.figma.com/team_invite/redeem/NSv7YeZKUNalLSsFQN0U6O
 ## Architecture
-<img width="974" height="856" alt="image" src="https://github.com/user-attachments/assets/ed566e3b-9b6c-4786-8a71-40b95c425cf5" />
+<img width="1252" height="1083" alt="image" src="https://github.com/user-attachments/assets/d04d1fd2-1f3b-4f66-b955-0aab2934008a" />
 
 
 ## Credits
