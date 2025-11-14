@@ -72,7 +72,8 @@ Warnastophy is intended for any user, but is especially useful for those living 
 **link**
 - figma of warnastophy: https://www.figma.com/team_invite/redeem/NSv7YeZKUNalLSsFQN0U6O
 ## Architecture
-<img width="1012" height="792" alt="image" src="https://github.com/user-attachments/assets/ebebd4d5-0519-4660-b477-8139778396a4" />
+<img width="974" height="856" alt="image" src="https://github.com/user-attachments/assets/ed566e3b-9b6c-4786-8a71-40b95c425cf5" />
+
 
 ## Credits
 Some sections of this documentation were generated using [ChatGPT](https://chatgpt.com/), an AI language model developed by OpenAI, to improve readability and detail.
