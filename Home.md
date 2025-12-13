@@ -26,6 +26,8 @@ Welcome to the Warnastrophy wiki!
 ### Branches
 - Convention: `feature/prefix-descriptive-name` (e.g., `fix/map-crash-bug`).
 
+[https://github.com/SWENTapp/warnastrophy/wiki/Code-Review-Process](Code Review Process)
+
 ## Organisation
 
 ### Working method
