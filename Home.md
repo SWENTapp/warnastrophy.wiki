@@ -58,8 +58,5 @@ Warnastophy is intended for any user, but is especially useful for those living 
 
 [Authentication Architecture](https://github.com/SWENTapp/warnastrophy/wiki/Authentication-Architecture)
 
-<img width="999" height="886" alt="image" src="https://github.com/user-attachments/assets/567518f7-10b5-45b8-a115-bc8195c0fd60" />
-
-
 ## Credits
 Some sections of this documentation were generated using [ChatGPT](https://chatgpt.com/), an AI language model developed by OpenAI, to improve readability and detail.
