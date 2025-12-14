@@ -92,7 +92,7 @@ enum class AuthProvider {
 
 ### Detailed steps
 1. **Initialization** :  The user clicks on "Sign in with Google".
-2. **Configuration ** : Create `GetSignInWithGoogleOption` with the `serverClientId`.
+2. **Configuration** : Create `GetSignInWithGoogleOption` with the `serverClientId`.
 3. **Credential retrieval:** : 
    - The `CredentialManager` displays the system account selection UI.
    - The user selects its Google account.
