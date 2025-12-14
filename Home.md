@@ -13,8 +13,8 @@ Welcome to the Warnastrophy wiki!
 ### Working method
 
 - **Scrum** : agile sprint management.
-- **Product Owner** et **Scrum Master** : 1 for each sprint, rotating roles in each sprint.
-- **Maintainers** : 3 coachs (Jérémy, Luna, Professor Candea).
+- **Product Owner** an **Scrum Master** : 1 for each sprint, rotating roles in each sprint.
+- **Maintainers** : 3 coaches (Jérémy, Luna, Professor Candea).
 
 ### Communication
 
