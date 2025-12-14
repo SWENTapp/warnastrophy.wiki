@@ -8,6 +8,8 @@ Welcome to the Warnastrophy wiki!
 
 [Code Review Process](https://github.com/SWENTapp/warnastrophy/wiki/Code-Review-Process)
 
+[Merge & Conflict resolution](https://github.com/SWENTapp/warnastrophy/wiki/Merge-&-Conflict-resolution)
+
 ## Organisation
 
 ### Working method
