@@ -529,3 +529,60 @@ private fun clearSensitiveData() {
 ### Error handling
 
 1. **Descriptive error messages** :
+   ```kotlin
+   when (e) {
+       is FirebaseAuthUserCollisionException -> 
+           "An account with this email already exists"
+       else -> 
+           "Authentication error"
+   }
+   ```
+
+2. **Logging errors**:
+   ```kotlin
+   catch (e: Exception) {
+       Log.e("Auth", "Sign-in failed", e)
+       _uiState.update { 
+           it.copy(errorMsg = e.localizedMessage) 
+       }
+   }
+   ```
+
+### Performance
+
+1. **Avoid synchronous operations** : 
+  - Use `suspend` for network operations
+  - Launch in the appropriate dispatcher (`Dispatchers.IO`)
+
+2. **Clean-up resources** : 
+  - Cancel coroutines in `onCleared`
+  - Release activities references
+
+## Simplified diagrams
+
+### Google overview
+
+```
+User → UI → ViewModel → Repository → Firebase
+                ↓
+         CredentialManager
+         (System UI)
+```
+
+### GitHub overview
+
+```
+User → UI → ViewModel → GitHubAuthManager → Browser
+                ↓                              ↓
+         CallbackActivity ← GitHub Authorization
+                ↓
+         Repository → Firebase
+```
+
+## Resources
+
+- [Firebase Authentication](https://firebase.google.com/docs/auth)
+- [Credential Manager](https://developer.android.com/training/sign-in/credential-manager)
+- [GitHub OAuth](https://docs.github.com/en/developers/apps/building-oauth-apps/authorizing-oauth-apps)
+- [PKCE RFC 7636](https://tools.ietf.org/html/rfc7636)
+- [Certificate Pinning](https://square.github.io/okhttp/features/https/#certificate-pinning)
