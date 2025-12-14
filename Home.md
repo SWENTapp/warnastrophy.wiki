@@ -2,10 +2,9 @@ Welcome to the Warnastrophy wiki!
 
 ## Table of Contents
 ## Conventions
-[Commit Conventions](https://github.com/SWENTapp/warnastrophy/wiki/Commit-Conventions)
+[Branch Convetions](https://github.com/SWENTapp/warnastrophy/wiki/Branch-Conventions)
 
-### Branches
-- Convention: `feature/prefix-descriptive-name` (e.g., `fix/map-crash-bug`).
+[Commit Conventions](https://github.com/SWENTapp/warnastrophy/wiki/Commit-Conventions)
 
 [Code Review Process](https://github.com/SWENTapp/warnastrophy/wiki/Code-Review-Process)
 
