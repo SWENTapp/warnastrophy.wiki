@@ -486,3 +486,44 @@ class CallIntentCaller(
 
 **Responsibility**: Provide GPS location for emergency messages
 
+#### GPS State
+
+```kotlin
+data class GpsPositionState(
+    val position: LatLng = AppConfig.defaultPosition,
+    val isLoading: Boolean = false,
+    val result: GpsResult = GpsResult.Failed
+)
+
+sealed class GpsResult {
+    object Failed
+    data class Success(val message: String = "Success")
+}
+```
+
+#### Location modes
+
+**Occasional mode** : 
+
+```kotlin
+fun requestCurrentLocation() {
+    serviceScope.launch {
+        try {
+            setLoading(true)
+            val request = CurrentLocationRequest.Builder()
+                .setPriority(Priority.PRIORITY_HIGH_ACCURACY)
+                .setMaxUpdateAgeMillis(0)
+                .build()
+            
+            val location = locationClient.getCurrentLocation(request, null).await()
+            if (location != null) {
+                updatePosition(LatLng(location.latitude, location.longitude))
+                setSuccess("Current position obtained")
+            }
+        } catch (e: SecurityException) {
+            setError(ErrorType.LOCATION_NOT_GRANTED_ERROR)
+        }
+    }
+}
+```
+
