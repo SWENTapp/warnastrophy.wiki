@@ -593,7 +593,7 @@ data class DangerModePreferences(
 )
 ```
 
-*Impact on behavior**
+**Impact on behavior**
 
 | alertMode | inactivityDetection | automaticSms | automaticCalls | Behavior |
 |-----------|---------------------|--------------|----------------|--------------|
