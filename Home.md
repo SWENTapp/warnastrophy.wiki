@@ -14,6 +14,8 @@ Welcome to the Warnastrophy wiki!
 
 ### Working method
 
+[Using the Scrum Board](https://github.com/SWENTapp/warnastrophy/wiki/Using-the-Scrum-Board)
+
 - **Scrum** : agile sprint management.
 - **Product Owner** and **Scrum Master** : 1 for each sprint, rotating roles in each sprint.
 - **Maintainers** : 3 coaches (Jérémy, Luna, Professor Candea).
