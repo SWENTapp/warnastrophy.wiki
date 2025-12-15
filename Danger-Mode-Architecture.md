@@ -1032,7 +1032,7 @@ private fun executeEmergencyAction(action: PendingEmergencyAction) {
     Log.i(TAG, "Executing emergency action: ${action::class.simpleName}")
     
     try {
-        // Exécution
+        // Execution
         Log.i(TAG, "Emergency action completed successfully")
     } catch (e: Exception) {
         Log.e(TAG, "Emergency action failed", e)
@@ -1063,7 +1063,7 @@ whenever(mockService.state).thenReturn(MutableStateFlow(DangerModeState()))
 ```
 User    DangerMode  Movement  Orchestrator  GPS    SMS    Call
  │       Service    Service                 Svc    Svc    Svc
- │          │          │           │         │      │      │
+ │         │          │           │         │      │      │
  │ Enter   │          │           │         │      │      │
  │  zone   │          │           │         │      │      │
  ├────────>│          │           │         │      │      │
@@ -1097,7 +1097,7 @@ User    DangerMode  Movement  Orchestrator  GPS    SMS    Call
  │         │          │           ├───────────────>│      │
  │         │          │           │         │      │      │
  │         │          │      Place call     │      │      │
- │         │          │           ├─────────────────────>│
+ │         │          │           ├─────────────────────> │
  │         │          │           │         │      │      │
  │<──────────────────────────────┴──────────┴──────┴──────┘
  │         │          │      Success        │      │      │
