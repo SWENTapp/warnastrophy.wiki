@@ -252,3 +252,108 @@ private suspend fun syncRemoteToLocal(userId: String, remoteContacts: List<Conta
     }
 }
 ```
+
+### 2. `HybridHealthCardRepository`
+
+#### Characteristics
+- Manages a single health card per user
+- Use `Flow` for reactive observation
+- Cache-first mode support
+
+#### Reactive observation
+
+```kotlin
+override fun observeMyHealthCard(): Flow<HealthCard?> = flow {
+    emitAll(
+        local.observeMyHealthCard()
+            // Synchronization at startup
+            .onStart { syncRemoteToLocal() }
+            // Fallback to remote in case of error
+            .catch { error ->
+                Log.e(TAG, "Local observation failed")
+                emitAll(
+                    remote.observeMyHealthCard().catch {
+                        Log.e(TAG, "Remote observation failed")
+                        throw error
+                    }
+                )
+            }
+    )
+}
+```
+
+**Observation flow** : 
+1. Observe the local flow
+2. At startup, synchronize remote → local
+3. If local error, switch to remote observation
+4. If both fail, propagate the error
+
+#### Single read with cache
+
+```kotlin
+override suspend fun getMyHealthCardOnce(fromCacheFirst: Boolean): HealthCard? {
+    try {
+        // 1. Remote attempt
+        val remoteCard = remote.getMyHealthCardOnce(fromCacheFirst)
+        if (remoteCard != null) {
+            // 2. Save in local cache
+            runCatching { local.upsertMyHealthCard(remoteCard) }
+            syncMutex.withLock { isRemoteAvailable = true }
+            return remoteCard
+        } else {
+            syncMutex.withLock { isRemoteAvailable = true }
+        }
+    } catch (e: Exception) {
+        syncMutex.withLock { isRemoteAvailable = false }
+        Log.e(TAG, "Remote getMyHealthCardOnce failed")
+    }
+    
+    // 3. Fallback to local cache
+    return try {
+        local.getMyHealthCardOnce(fromCacheFirst = true)
+    } catch (e: Exception) {
+        Log.e(TAG, "Local getMyHealthCardOnce failed")
+        null
+    }
+}
+```
+
+#### Upsert (Insert or Update)
+
+```kotlin
+override suspend fun upsertMyHealthCard(card: HealthCard) {
+    updateBothRepositories(
+        localOperation = { local.upsertMyHealthCard(card) },
+        remoteOperation = { remote.upsertMyHealthCard(card) }
+    )
+}
+
+private suspend fun updateBothRepositories(
+    localOperation: suspend () -> Unit,
+    remoteOperation: suspend () -> Unit
+) {
+    // 1. Local operation (mandatory)
+    try {
+        localOperation()
+    } catch (e: Exception) {
+        Log.e(TAG, "Local operation failed")
+        throw e
+    }
+    
+    // 2. Check remote availability
+    val shouldUpdateRemote = syncMutex.withLock { isRemoteAvailable }
+    if (!shouldUpdateRemote) return
+    
+    // 3. Remote operation (best effort)
+    try {
+        remoteOperation()
+        syncMutex.withLock { isRemoteAvailable = true }
+    } catch (e: Exception) {
+        syncMutex.withLock { isRemoteAvailable = false }
+        Log.e(TAG, "Remote update failed")
+        throw e
+    }
+}
+```
+
+### 3. `HybridUserPreferencesRepository`
