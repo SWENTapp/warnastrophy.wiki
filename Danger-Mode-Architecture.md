@@ -527,3 +527,136 @@ fun requestCurrentLocation() {
 }
 ```
 
+**Continuous mode** : 
+
+```kotlin
+fun startLocationUpdates() {
+    val request = LocationRequest.Builder(
+        Priority.PRIORITY_HIGH_ACCURACY,
+        AppConfig.positionUpdateDelayMs
+    ).build()
+    
+    locationClient.requestLocationUpdates(
+        request,
+        locationCallback,
+        Looper.getMainLooper()
+    )
+}
+```
+
+**Foreground Service Mode** : 
+
+```kotlin
+fun startForegroundLocationUpdates(
+    service: Service,
+    channelId: String,
+    channelName: String,
+    notificationId: Int
+) {
+    // Creating the notification channel
+    val channel = NotificationChannel(
+        channelId,
+        channelName,
+        NotificationManager.IMPORTANCE_LOW
+    )
+    
+    // Persistent notification
+    val notification = NotificationCompat.Builder(service, channelId)
+        .setContentTitle("Location tracking active")
+        .setContentText("Your location is being monitored")
+        .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+        .setOngoing(true)
+        .build()
+    
+    // Promotion in the foreground
+    startForeground(
+        service,
+        notificationId,
+        notification,
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+    )
+}
+```
+
+### 6. `UserPreferencesRepository`
+
+**Responsibility**: Store user preferences for Danger Mode
+
+#### Preferences structure
+
+```kotlin
+data class DangerModePreferences(
+    val alertMode: Boolean,              // Enables/disables the system
+    val inactivityDetection: Boolean,    // Enables the inactivity detection
+    val automaticSms: Boolean,           // Automatically send SMS
+    val automaticCalls: Boolean          // Automatically pass calls
+)
+```
+
+*Impact on behavior**
+
+| alertMode | inactivityDetection | automaticSms | automaticCalls | Behavior |
+|-----------|---------------------|--------------|----------------|--------------|
+| false | * | * | * | Inactive Danger Mode |
+| true | false | * | * | Active Danger Mode, but no automatic detection |
+| true | true | false | false | Active Detection, but no actions |
+| true | true | true | false | SMS sending only |
+| true | true | false | true | Call only |
+| true | true | true | true | SMS + call |
+
+## Usage scenarios
+
+### Scenario 1 : Complete automatic activation
+
+```
+Timeline:
+
+T=0s    User enters hazardous area (earthquake zone)
+        ├─→ StateManagerService detects Hazard
+        ├─→ activeHazardFlow emits Hazard
+        └─→ DangerModeService observes and automatically activates
+            ├─→ isActive = true
+            ├─→ activatingHazard = earthquake_hazard
+            └─→ Capabilities configured based on permissions
+
+T=30s   Earthquake occurs
+        ├─→ Acceleration spike detected (65 m/s²)
+        └─→ MovementService: SAFE → PRE_DANGER
+
+T=31s   Utilisateur immobile après chute
+        ├─→ Accélération faible (0.8 m/s²)
+        └─→ MovementService: PRE_DANGER → PRE_DANGER_ACC
+
+T=31-40s Accumulation des échantillons
+        └─→ Valeurs: [0.8, 0.7, 0.9, 0.6, 0.8, 0.7, 0.9, 0.8]
+
+T=41s   Timeout atteint, moyenne = 0.775 < 1.0
+        └─→ MovementService: PRE_DANGER_ACC → DANGER
+
+T=41s   DangerModeOrchestrator évalue les conditions
+        ├─→ ✓ dangerState.isActive = true
+        ├─→ ✓ activatingHazard != null
+        ├─→ ✓ preferences.alertMode = true
+        ├─→ ✓ preferences.inactivityDetection = true
+        └─→ ✓ movementState = Danger
+            └─→ DÉCLENCHEMENT du protocole d'urgence
+
+T=41s   Protocole d'urgence
+        ├─→ Récupération du contact d'urgence: +41 79 123 45 67
+        ├─→ Récupération position GPS: (46.2044, 6.1432)
+        ├─→ Création EmergencyMessage
+        └─→ Action déterminée: SendSmsAndCall
+
+T=42s   Confirmation vocale (si activée)
+        ├─→ Affichage écran de confirmation
+        ├─→ Timeout: 30 secondes
+        └─→ Attente "Yes" ou "No"
+
+T=45s   Utilisateur dit "Yes" (ou timeout)
+        ├─→ Envoi SMS: "🚨 EMERGENCY ALERT..."
+        ├─→ Lancement appel téléphonique
+        └─→ lastActionTaken = Success("SMS and Call")
+
+T=105s  Cooldown terminé (60s après action)
+        └─→ État réinitialisé, prêt pour nouveau déclenchement
+```
