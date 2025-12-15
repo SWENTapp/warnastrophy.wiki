@@ -623,40 +623,114 @@ T=30s   Earthquake occurs
         ├─→ Acceleration spike detected (65 m/s²)
         └─→ MovementService: SAFE → PRE_DANGER
 
-T=31s   Utilisateur immobile après chute
-        ├─→ Accélération faible (0.8 m/s²)
+T=31s   User immobile after fall
+        ├─→ Low acceleration (0.8 m/s²)
         └─→ MovementService: PRE_DANGER → PRE_DANGER_ACC
 
-T=31-40s Accumulation des échantillons
-        └─→ Valeurs: [0.8, 0.7, 0.9, 0.6, 0.8, 0.7, 0.9, 0.8]
+T=31-40s Sample accumulation
+        └─→ Values: [0.8, 0.7, 0.9, 0.6, 0.8, 0.7, 0.9, 0.8]
 
-T=41s   Timeout atteint, moyenne = 0.775 < 1.0
+T=41s   Timeout reached, average = 0.775 < 1.0
         └─→ MovementService: PRE_DANGER_ACC → DANGER
 
-T=41s   DangerModeOrchestrator évalue les conditions
+T=41s   DangerModeOrchestrator evaluates the conditions
         ├─→ ✓ dangerState.isActive = true
         ├─→ ✓ activatingHazard != null
         ├─→ ✓ preferences.alertMode = true
         ├─→ ✓ preferences.inactivityDetection = true
         └─→ ✓ movementState = Danger
-            └─→ DÉCLENCHEMENT du protocole d'urgence
+            └─→ TRIGGERING of the emergency protocol
 
-T=41s   Protocole d'urgence
-        ├─→ Récupération du contact d'urgence: +41 79 123 45 67
-        ├─→ Récupération position GPS: (46.2044, 6.1432)
-        ├─→ Création EmergencyMessage
-        └─→ Action déterminée: SendSmsAndCall
+T=41s   Emergency protocole
+        ├─→ Retrieval of emergency contact : +41 79 123 45 67
+        ├─→ Retrieval of GPS position : (46.2044, 6.1432)
+        ├─→ Creating EmergencyMessage
+        └─→ Determined action: SendSmsAndCall
 
-T=42s   Confirmation vocale (si activée)
-        ├─→ Affichage écran de confirmation
-        ├─→ Timeout: 30 secondes
-        └─→ Attente "Yes" ou "No"
+T=42s  Voice confirmation (if enabled)
+        ├─→ Confirmation screen display
+        ├─→ Timeout: 30 seconds
+        └─→ Waiting "Yes" or "No"
 
-T=45s   Utilisateur dit "Yes" (ou timeout)
-        ├─→ Envoi SMS: "🚨 EMERGENCY ALERT..."
-        ├─→ Lancement appel téléphonique
+T=45s   User says "Yes" (or timeout)
+        ├─→ Sending SMS: "🚨 EMERGENCY ALERT..."
+        ├─→ Making a phone call
         └─→ lastActionTaken = Success("SMS and Call")
 
-T=105s  Cooldown terminé (60s après action)
-        └─→ État réinitialisé, prêt pour nouveau déclenchement
+T=105s  Cooldown over (60s after action)
+        └─→ State reset, ready for new triggering
+```
+
+### Scenario 2 : Manual activation
+
+```
+T=0s    User manually enables the Danger Mode
+        ├─→ DangerModeService.manualActivate()
+        ├─→ isActive = true
+        └─→ activatingHazard = null (key difference)
+
+T=30s   User falls
+        └─→ [Same detection process]
+
+T=71s   Hazard detected in the zone
+        └─→ NO automaticatic deactivation
+            (because activatingHazard = null)
+
+T=120s  User manually deactivate
+        └─→ DangerModeService.manualDeactivate()
+```
+
+### Scenario 3 : False alert
+
+```
+T=0s    Danger Mode actif, utilisateur marche
+
+T=30s   Utilisateur trébuche légèrement
+        ├─→ Pic d'accélération (52 m/s²)
+        └─→ MovementService: SAFE → PRE_DANGER
+
+T=31s   Utilisateur se rattrape
+        ├─→ Accélération normale (3.5 m/s²)
+        └─→ MovementService: PRE_DANGER → PRE_DANGER_ACC
+
+T=31-40s Accumulation d'échantillons de marche normale
+        └─→ Valeurs: [3.5, 2.8, 3.2, 2.9, 3.1, 2.7, 3.4, 3.0]
+
+T=41s   Timeout atteint, moyenne = 3.075 > 1.0
+        └─→ MovementService: PRE_DANGER_ACC → SAFE
+        └─→ PAS de déclenchement d'urgence
+```
+
+### Scénario 4 : Refus de confirmation vocale
+
+```
+T=0s-41s [Processus normal de détection]
+
+T=41s   Déclenchement protocole d'urgence
+        └─→ Affichage écran de confirmation vocale
+
+T=45s   Utilisateur dit "No"
+        ├─→ onCancellation(reportAsError = false)
+        ├─→ lastActionTaken = Cancelled
+        └─→ Aucune action d'urgence exécutée
+
+T=50s   État réinitialisé après délai (5s)
+        └─→ Prêt pour nouveau déclenchement si conditions persistent
+```
+
+### Scénario 5 : Erreur de contact
+
+```
+T=0s-41s [Processus normal de détection]
+
+T=41s   Protocole d'urgence déclenché
+        └─→ Récupération contact d'urgence: VIDE
+
+T=41s   Erreur détectée
+        ├─→ emergencyPhoneNumber.isBlank() = true
+        ├─→ Log.w("No emergency phone number configured")
+        ├─→ ErrorHandler.addError(ErrorType.NO_EMERGENCY_CONTACT)
+        └─→ Protocole annulé
+
+[Action requise: Utilisateur doit ajouter un contact d'urgence]
 ```
