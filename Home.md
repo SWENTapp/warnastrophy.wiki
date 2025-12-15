@@ -15,7 +15,7 @@ Welcome to the Warnastrophy wiki!
 ### Working method
 
 - **Scrum** : agile sprint management.
-- **Product Owner** an **Scrum Master** : 1 for each sprint, rotating roles in each sprint.
+- **Product Owner** and **Scrum Master** : 1 for each sprint, rotating roles in each sprint.
 - **Maintainers** : 3 coaches (Jérémy, Luna, Professor Candea).
 
 ### Communication
@@ -63,4 +63,4 @@ Warnastophy is intended for any user, but is especially useful for those living 
 [Hybrid Repositories Architecture](https://github.com/SWENTapp/warnastrophy/wiki/Hybrid-Repositories-Architecture)
 
 ## Credits
-Some sections of this documentation were generated using [ChatGPT](https://chatgpt.com/), an AI language model developed by OpenAI, to improve readability and detail.
+Some sections of this documentation were generated using [ChatGPT](https://chatgpt.com/) and [Claude](https://claude.ai/), AI language models developed respectively by OpenAI and Anthropic, to improve readability and detail.
