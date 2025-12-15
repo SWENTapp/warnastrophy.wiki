@@ -35,3 +35,279 @@ Danger Mode is an automated safety system that:
 
 ### 1. `DangerModeService`
 
+**Responsibility**: Managing the Danger Mode status
+
+#### Danger Mode State
+
+```kotlin
+data class DangerModeState(
+    val isActive: Boolean = false,
+    val activationTime: TimeSource.Monotonic.ValueTimeMark? = null,
+    val activatingHazard: Hazard? = null,  // null if manual activation
+    val activity: Activity? = null,         // Configuration preset
+    val capabilities: Set<DangerModeCapability> = emptySet(),
+    val dangerLevel: DangerLevel = DangerLevel.LOW
+)
+```
+
+#### Activation modes
+
+**Automatic activation** :
+```
+Detected hazard → DangerModeService observes activeHazardFlow
+                ↓
+        activatingHazard != null
+                ↓
+        isActive = true
+```
+
+**Manual activation** : 
+```
+User manually enables
+                ↓
+        activatingHazard = null
+                ↓
+        isActive = true
+```
+
+**Deactivation** : 
+```
+Automatic : Hazard disappears + activation was auto
+Manual : User explicitly disables
+```
+
+#### Capabilities and permissions
+
+The capabilities define what the Danger Mode can do : 
+
+```kotlin
+enum class DangerModeCapability {
+    SMS,   // Can send emergency text messages
+    CALL   // Can make emergency calls
+}
+```
+
+**Permission validation** : 
+```kotlin
+fun setCapabilities(capabilities: Set<DangerModeCapability>): Result<Unit> {
+    for (cap in capabilities) {
+        val requiredPermission = when (cap) {
+            DangerModeCapability.SMS -> AppPermissions.SendEmergencySms
+            DangerModeCapability.CALL -> null
+        }
+        
+        // Check that the permission is granted
+        if (permissionManager.getPermissionResult(perm) != PermissionResult.Granted) {
+            return Result.failure(IllegalStateException("Missing permission"))
+        }
+    }
+    
+    _state.value = _state.value.copy(capabilities = validated)
+    return Result.success(Unit)
+}
+```
+
+#### Danger levels
+
+```kotlin
+enum class DangerLevel {
+    LOW,      // Low risk
+    MEDIUM,   // Medium risk
+    HIGH,     // High risk
+    CRITICAL  // Critical risk
+}
+```
+
+The danger level can be used to:
+- Adjust the monitoring frequency
+- Modify detection thresholds
+- Prioritize notifications
+
+### 2. `MovementService`
+
+**Responsibility**: Detection of suspicious inactivity via motion sensors
+
+#### State machine
+
+```
+        ┌──────────┐
+        │   SAFE   │
+        └────┬─────┘
+             │
+             │ Acceleration > preDangerThreshold
+             ▼
+      ┌─────────────┐
+      │  PRE_DANGER │ ← Acceleration spike detected
+      └──────┬──────┘
+             │
+             │ Acceleration ≤ dangerAverageThreshold
+             ▼
+   ┌──────────────────┐
+   │ PRE_DANGER_ACC   │ ← Samples accumulation
+   └────────┬─────────┘
+            │
+            │ Timeout reached
+            ▼
+      ┌─────────┐
+      │ Évaluate│
+      │ average │
+      └────┬────┘
+           │
+           ├─── < dangerAverageThreshold ──→ ┌────────┐
+           │                                  │ DANGER │
+           │                                  └────────┘
+           │
+           └─── ≥ dangerAverageThreshold ──→ ┌──────┐
+                                              │ SAFE │
+                                              └──────┘
+```
+
+#### Movement states
+
+```kotlin
+sealed class MovementState(val timestamp: ComparableTimeMark) {
+    class Safe(timestamp)          // Normal
+    class PreDanger(timestamp)     // Spike detected, waiting for stabilization
+    class PreDangerAcc(timestamp, val accumulatedSamples: MutableList<Double>)
+    class Danger(timestamp)        // Confirmed suspicious inactivity
+}
+```
+
+#### Detection configuration
+
+```kotlin
+data class MovementConfig(
+    val preDangerThreshold: Double = 50.0,      // Spike treshold (m/s²)
+    val dangerAverageThreshold: Double = 1.0,    // Average threshold (m/s²)
+    val preDangerTimeout: Duration = 10.seconds // Observation duration
+)
+```
+
+**Example scenario - Fall**:
+
+```
+Time    Acceleration    State
+0s       1.2 m/s²       SAFE
+1s       65.0 m/s²      PRE_DANGER (Fall spike)
+2s       0.8 m/s²       PRE_DANGER_ACC (accumulation)
+3s       0.7 m/s²       PRE_DANGER_ACC
+...
+10s      0.9 m/s²       PRE_DANGER_ACC
+11s      -              DANGER (average 0.85 < 1.0)
+```
+
+#### Integration with `DangerModeService`
+
+```kotlin
+class MovementService(
+    private val dangerModeStateFlow: StateFlow<DangerModeService.DangerModeState>?
+) {
+    init {
+        dangerModeStateFlow?.let { stateFlow ->
+            launch {
+                stateFlow.collect { dangerModeState ->
+                    // Automatic configuration update based on activity
+                    dangerModeState.activity?.movementConfig?.let { newConfig ->
+                        config = newConfig
+                    }
+                }
+            }
+        }
+    }
+}
+```
+
+**Example of activities with different configurations** : 
+
+```kotlin
+object Activities {
+    val WALKING = Activity(
+        name = "Walking",
+        movementConfig = MovementConfig(
+            preDangerThreshold = 30.0,
+            dangerAverageThreshold = 2.0,
+            preDangerTimeout = 15.seconds
+        )
+    )
+    
+    val CYCLING = Activity(
+        name = "Cycling",
+        movementConfig = MovementConfig(
+            preDangerThreshold = 60.0,
+            dangerAverageThreshold = 1.5,
+            preDangerTimeout = 8.seconds
+        )
+    )
+    
+    val DRIVING = Activity(
+        name = "Driving",
+        movementConfig = MovementConfig(
+            preDangerThreshold = 80.0,
+            dangerAverageThreshold = 1.0,
+            preDangerTimeout = 5.seconds
+        )
+    )
+}
+```
+
+### 3. `DangerModeOrchestrator`
+
+**Responsibility**: Central coordination and initiation of emergency actions
+
+#### Decision flow
+
+```
+┌─────────────────────────────────────────────────────────┐
+│ Continuous assessment of conditions                     │
+└───────────────────────┬─────────────────────────────────┘
+                        │
+                        ▼
+        ┌───────────────────────────────┐
+        │ Are all the conditions OK?    │
+        │                               │
+        │ ✓ DangerMode.isActive         │
+        │ ✓ activatingHazard != null    │
+        │ ✓ preferences.alertMode       │
+        │ ✓ preferences.inactivityDet.  │
+        │ ✓ MovementState = Danger      │
+        └───────┬──────────────┬────────┘
+                │              │
+            Yes │              │ No
+                │              └──→ [Do Nothing]
+                ▼
+    ┌───────────────────────┐
+    │ Retrieve emergency    │
+    │ number + position     │
+    └───────┬───────────────┘
+            │
+            ▼
+    ┌──────────────────────────┐
+    │ Determine action based on│
+    │ user preferences         │
+    └───────┬──────────────────┘
+            │
+            ├─── SMS only ──────────┐
+            │                       │
+            ├─── Call only ─────────┤
+            │                       │
+            └─── SMS + Call ────────┤
+                                    │
+                                    ▼
+                        ┌───────────────────┐
+                        │ Voice confirmation│
+                        │    enabled ?      │
+                        └────┬──────────┬───┘
+                             │          │
+                         Yes │          │ No
+                             │          │
+                             ▼          ▼
+                    ┌────────────┐  ┌────────────┐
+                    │   Display  │  │  Execute   │
+                    │   screen   │  │   action   │
+                    │confirmation│  │directly    │
+                    └──────┬─────┘  └────────────┘
+                           │
+                           ├─── "Yes" ──→ [Execute action]
+                           │
+                           └─── "No" ───→ [Cancel]
+```
