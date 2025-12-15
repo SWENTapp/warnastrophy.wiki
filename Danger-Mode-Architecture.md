@@ -149,15 +149,15 @@ The danger level can be used to:
             │ Timeout reached
             ▼
       ┌─────────┐
-      │ Évaluate│
+      │ Evaluate│
       │ average │
       └────┬────┘
            │
-           ├─── < dangerAverageThreshold ──→ ┌────────┐
+           ├─── < dangerAverageThreshold ──→  ┌────────┐
            │                                  │ DANGER │
            │                                  └────────┘
            │
-           └─── ≥ dangerAverageThreshold ──→ ┌──────┐
+           └─── ≥ dangerAverageThreshold ──→  ┌──────┐
                                               │ SAFE │
                                               └──────┘
 ```
