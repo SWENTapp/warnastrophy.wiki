@@ -32,4 +32,44 @@ One of the following:
 
 Simply the number of the sprint.
 
+**Task Type**
 
+One of the following:
+
+- Frontend: Anything related to view/UI
+- Backend: Anything related to business logic
+- Figma: Anything related to Figma mockups/wireframes/prototypes
+
+**Priority**
+
+- P0 is currently essential to the app, should be finished this sprint
+- P1 is not essential, but still fairly important
+- P2 is additional, doesn't need to be done necessarily this sprint
+
+**Nature**
+
+Either a:
+
+- User story
+- Sprint task
+
+**Epic**
+
+The user story or feature this task contributes to.
+
+**Estimated and Actual time**
+
+Before doing a task give an estimate of how much time it will take you to finish the task. Once you've finished the task, simply give the actual time it took.
+
+**Sprint**
+
+The number of the sprint this task belongs to.
+
+## How to use it
+
+1. First write the user story in the `Product Backlog` column.
+2. After Deciding to Complete this user story in the current sprint set the `Sprint` parameter of the user story to the number of the current sprint and transform the user story into an `issue`.
+3. After this, divide the user story into multiple tasks in the `Sprint Backlog`, set their `Sprint` parameter to the number of the current task.
+4. When you start working on the task, transfer it to the `In Development` column.
+5. Put your PR into the `In Review` column.
+6. After your PR has been reviewed and merged, you can put the task in the `Done` column and don't forget to close the issue if it has not been done automatically by the merge of the PR.
