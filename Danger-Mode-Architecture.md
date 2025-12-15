@@ -683,54 +683,179 @@ T=120s  User manually deactivate
 ### Scenario 3 : False alert
 
 ```
-T=0s    Danger Mode actif, utilisateur marche
+T=0s    Active Danger mode, user walks
 
-T=30s   Utilisateur trébuche légèrement
-        ├─→ Pic d'accélération (52 m/s²)
+T=30s   User stumbles slightly
+        ├─→ Acceleration spike (52 m/s²)
         └─→ MovementService: SAFE → PRE_DANGER
 
-T=31s   Utilisateur se rattrape
-        ├─→ Accélération normale (3.5 m/s²)
+T=31s   User catches up
+        ├─→ Normal acceleration (3.5 m/s²)
         └─→ MovementService: PRE_DANGER → PRE_DANGER_ACC
 
-T=31-40s Accumulation d'échantillons de marche normale
-        └─→ Valeurs: [3.5, 2.8, 3.2, 2.9, 3.1, 2.7, 3.4, 3.0]
+T=31-40s Accumulation of normal walking samples
+        └─→ Values: [3.5, 2.8, 3.2, 2.9, 3.1, 2.7, 3.4, 3.0]
 
-T=41s   Timeout atteint, moyenne = 3.075 > 1.0
+T=41s   Timeout reached, average = 3.075 > 1.0
         └─→ MovementService: PRE_DANGER_ACC → SAFE
-        └─→ PAS de déclenchement d'urgence
+        └─→ NO urgent triggering
 ```
 
-### Scénario 4 : Refus de confirmation vocale
+### Scenario 4 : Voice confirmation refusal
 
 ```
-T=0s-41s [Processus normal de détection]
+T=0s-41s [Normal detection process]
 
-T=41s   Déclenchement protocole d'urgence
-        └─→ Affichage écran de confirmation vocale
+T=41s   Emergency protocol triggered
+        └─→ Voice confirmation screen display
 
-T=45s   Utilisateur dit "No"
+T=45s   User says "No"
         ├─→ onCancellation(reportAsError = false)
         ├─→ lastActionTaken = Cancelled
-        └─→ Aucune action d'urgence exécutée
+        └─→ No emergency action executed
 
-T=50s   État réinitialisé après délai (5s)
-        └─→ Prêt pour nouveau déclenchement si conditions persistent
+T=50s   State reset after delay (5s)
+        └─→ Ready for renewed triggering if conditions persist
 ```
 
-### Scénario 5 : Erreur de contact
+### Scenario 5 : Contact error
 
 ```
-T=0s-41s [Processus normal de détection]
+T=0s-41s [Normal detection process]
 
-T=41s   Protocole d'urgence déclenché
-        └─→ Récupération contact d'urgence: VIDE
+T=41s   Emergency protocol triggered
+        └─→ Retrieval of emergency contact: EMPTY
 
-T=41s   Erreur détectée
+T=41s   Error detected
         ├─→ emergencyPhoneNumber.isBlank() = true
         ├─→ Log.w("No emergency phone number configured")
         ├─→ ErrorHandler.addError(ErrorType.NO_EMERGENCY_CONTACT)
-        └─→ Protocole annulé
+        └─→ Protocol cancelled
 
-[Action requise: Utilisateur doit ajouter un contact d'urgence]
+[Required action: User must add an emergency contact]
 ```
+
+## Permissions management
+
+### Required permissions
+
+| Permission | Usage | Mandatory |
+|------------|-------------|-------------|
+| `SEND_SMS` | Send emergency SMS | If automaticSms = true |
+| `CALL_PHONE` | Emergency calls | If automaticCalls = true |
+| `ACCESS_FINE_LOCATION` | GPS position in message | Yes |
+| `ACTIVITY_RECOGNITION` | Movement detection | Yes |
+| `FOREGROUND_SERVICE` | Service GPS en arrière-plan | Optional |
+| `FOREGROUND_SERVICE_LOCATION` | Type of foreground service | If foreground GPS |
+
+### Runtime validation
+
+```kotlin
+// When configuring capabilities
+fun setCapabilities(capabilities: Set<DangerModeCapability>): Result<Unit> {
+    for (cap in capabilities) {
+        val requiredPermission = when (cap) {
+            DangerModeCapability.SMS -> AppPermissions.SendEmergencySms
+            DangerModeCapability.CALL -> null
+        }
+        
+        requiredPermission?.let { perm ->
+            val result = permissionManager.getPermissionResult(perm)
+            if (result != PermissionResult.Granted) {
+                return Result.failure(
+                    IllegalStateException("Missing permission for ${cap.label}: ${perm.key}")
+                )
+            }
+        }
+    }
+    
+    _state.value = _state.value.copy(capabilities = validated)
+    return Result.success(Unit)
+}
+```
+
+### Management of missing permissions
+
+```kotlin
+// In SmsSender
+override fun sendSms(phoneNumber: String, message: EmergencyMessage) {
+    require(phoneNumber.isNotBlank()) {
+        "Phone number cannot be empty. Please add an emergency contact."
+    }
+    
+    // SmsManager throws SecurityException if permission missing
+    try {
+        smsManager.sendTextMessage(phoneNumber, null, message.toStringMessage(), null, null)
+    } catch (e: SecurityException) {
+        //  Managed by ErrorHandler at the orchestrator level
+        throw e
+    }
+}
+
+// In CallSender
+override fun placeCall(phoneNumber: String) {
+    val granted = ContextCompat.checkSelfPermission(
+        appContext,
+        android.Manifest.permission.CALL_PHONE
+    ) == PackageManager.PERMISSION_GRANTED
+    
+    if (!granted) {
+        // Silent return, permission must be request before
+        return
+    }
+    
+    // Launch of the call
+}
+```
+
+## Error handling
+
+### Error types
+
+```kotlin
+enum class ErrorType {
+    // GPS
+    LOCATION_ERROR,
+    LOCATION_NOT_GRANTED_ERROR,
+    LOCATION_UPDATE_ERROR,
+    FOREGROUND_ERROR,
+    
+    // Emergency
+    NO_EMERGENCY_CONTACT,
+    EMERGENCY_SMS_FAILED,
+    EMERGENCY_CALL_FAILED,
+    EMERGENCY_ACTION_CANCELLED,
+    
+    // Permissions
+    PERMISSION_DENIED
+}
+```
+
+### `ErrorHandler`
+
+```kotlin
+class ErrorHandler {
+    private val _errors = MutableStateFlow<Map<Screen, Set<ErrorType>>>(emptyMap())
+    val errors: StateFlow<Map<Screen, Set<ErrorType>>> = _errors.asStateFlow()
+    
+    fun addErrorToScreen(type: ErrorType, screen: Screen) {
+        _errors.update { current ->
+            val screenErrors = current[screen].orEmpty() + type
+            current + (screen to screenErrors)
+        }
+    }
+    
+    fun clearErrorFromScreen(type: ErrorType, screen: Screen) {
+        _errors.update { current ->
+            val screenErrors = current[screen].orEmpty() - type
+            if (screenErrors.isEmpty()) {
+                current - screen
+            } else {
+                current + (screen to screenErrors)
+            }
+        }
+    }
+}
+```
+
+### Processing in the orchestrator
