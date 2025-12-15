@@ -44,7 +44,7 @@ Automates the creation of a signed Android APK for production:
 - Uploads the APK as a downloadable artifact.
 
 **Android CI**  
-Automates continuous integration on each push or PR:  
+Automates continuous integration on each PR or push on main and release branch:  
 - Prepares the environment (JDK, caches, secrets).
 - Checks code formatting.
 - Builds the application.
