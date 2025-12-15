@@ -745,7 +745,7 @@ T=41s   Error detected
 | `CALL_PHONE` | Emergency calls | If automaticCalls = true |
 | `ACCESS_FINE_LOCATION` | GPS position in message | Yes |
 | `ACTIVITY_RECOGNITION` | Movement detection | Yes |
-| `FOREGROUND_SERVICE` | Service GPS en arrière-plan | Optional |
+| `FOREGROUND_SERVICE` | GPS service in background | Optional |
 | `FOREGROUND_SERVICE_LOCATION` | Type of foreground service | If foreground GPS |
 
 ### Runtime validation
@@ -859,3 +859,282 @@ class ErrorHandler {
 ```
 
 ### Processing in the orchestrator
+
+```kotlin
+private fun executeEmergencyAction(action: PendingEmergencyAction) {
+    try {
+        when (action) {
+            is PendingEmergencyAction.SendSms -> {
+                smsSenderInstance?.sendSms(action.phoneNumber, action.message)
+                _state.value = OrchestratorState(
+                    lastActionTaken = EmergencyActionResult.Success("SMS")
+                )
+                // Cleaning up previous errors
+                errorHandler.clearErrorFromScreen(ErrorType.EMERGENCY_SMS_FAILED, Screen.Dashboard)
+                errorHandler.clearErrorFromScreen(ErrorType.NO_EMERGENCY_CONTACT, Screen.Dashboard)
+            }
+            // ... other cases
+        }
+    } catch (e: IllegalArgumentException) {
+        // Invalid number = no configured contact
+        errorHandler.addErrorToScreen(ErrorType.NO_EMERGENCY_CONTACT, Screen.Dashboard)
+        _state.value = OrchestratorState(
+            lastActionTaken = EmergencyActionResult.Failure(
+                action::class.simpleName ?: "Unknown",
+                e.message ?: "Invalid phone number"
+            )
+        )
+    } catch (e: Exception) {
+        // Failure of action 
+        val errorType = when (action) {
+            is PendingEmergencyAction.SendSms -> ErrorType.EMERGENCY_SMS_FAILED
+            is PendingEmergencyAction.MakeCall -> ErrorType.EMERGENCY_CALL_FAILED
+            is PendingEmergencyAction.SendSmsAndCall -> ErrorType.EMERGENCY_SMS_FAILED
+        }
+        errorHandler.addErrorToScreen(errorType, Screen.Dashboard)
+        
+        _state.value = OrchestratorState(
+            lastActionTaken = EmergencyActionResult.Failure(
+                action::class.simpleName ?: "Unknown",
+                e.message ?: "Unknown error"
+            )
+        )
+    }
+    
+    // 60-second cooldown before allowing a new trigger
+    scope.launch {
+        kotlinx.coroutines.delay(60000)
+        resetState()
+    }
+}
+```
+
+## Configuration and initialization
+
+### Initialization in `MainActivity`
+
+```kotlin
+private fun initializeDangerMode(isAuthenticated: Boolean) {
+    if (isAuthenticated) {
+        // Complete mode with synchronization
+        val orchestrator = DangerModeOrchestrator()
+        orchestrator.initialize(applicationContext)
+        orchestrator.startMonitoring()
+    } else {
+        // Local mode only
+        // Danger Mode disabled if not authenticated
+    }
+}
+```
+
+### Orchestrator initialization
+
+```kotlin
+fun initialize(context: Context) {
+    // Initialisation SMS sender
+    if (smsSenderInstance == null) {
+        smsSenderInstance = SmsManagerSender(context)
+    }
+    
+    // Contacts repository initialization
+    if (contactsRepo == null) {
+        try {
+            contactsRepo = ContactRepositoryProvider.repository
+        } catch (e: Exception) {
+            Log.w(TAG, "ContactsRepository not initialized yet")
+        }
+    }
+    
+    // Emergency number retrieval
+    scope.launch {
+        fetchEmergencyPhoneNumber()
+        
+        // Call sender initialization with number
+        if (callSenderInstance == null) {
+            callSenderInstance = CallIntentCaller(context, emergencyPhoneNumber)
+        }
+    }
+}
+
+private suspend fun fetchEmergencyPhoneNumber() {
+    try {
+        val contacts = contactsRepo?.getAllContacts()?.getOrNull()
+        if (!contacts.isNullOrEmpty()) {
+            emergencyPhoneNumber = contacts.first().phoneNumber
+        } else {
+            Log.w(TAG, "No emergency contacts found")
+        }
+    } catch (e: Exception) {
+        Log.e(TAG, "Failed to fetch emergency contacts", e)
+    }
+}
+```
+
+## Best practices
+
+### 1. Always initialize before starting
+
+```kotlin
+// ❌ BAD
+val orchestrator = DangerModeOrchestrator()
+orchestrator.startMonitoring() // Crashes if context non initialized
+
+// ✅ GOOD
+val orchestrator = DangerModeOrchestrator()
+orchestrator.initialize(applicationContext)
+orchestrator.startMonitoring()
+```
+
+### 2. Clean-up resources
+
+```kotlin
+class DangerModeActivity : ComponentActivity() {
+    private val orchestrator = DangerModeOrchestrator()
+    
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        orchestrator.initialize(applicationContext)
+        orchestrator.startMonitoring()
+    }
+    
+    override fun onDestroy() {
+        super.onDestroy()
+        orchestrator.stopMonitoring()
+    }
+}
+```
+
+### 3. Manage permission statuses
+
+```kotlin
+// In the ViewModel
+fun onPermissionResult(permission: AppPermissions, granted: Boolean) {
+    if (granted) {
+        // Capabilities update
+        val capabilities = mutableSetOf<DangerModeCapability>()
+        if (permission == AppPermissions.SendEmergencySms) {
+            capabilities.add(DangerModeCapability.SMS)
+        }
+        dangerModeService.setCapabilities(capabilities)
+    } else {
+        // Display error message to user
+        _uiState.update {
+            it.copy(errorMessage = "Permission ${permission.key} is required")
+        }
+    }
+}
+```
+
+### 4. Log critical events
+
+```kotlin
+private fun executeEmergencyAction(action: PendingEmergencyAction) {
+    Log.i(TAG, "Executing emergency action: ${action::class.simpleName}")
+    
+    try {
+        // Exécution
+        Log.i(TAG, "Emergency action completed successfully")
+    } catch (e: Exception) {
+        Log.e(TAG, "Emergency action failed", e)
+    }
+}
+```
+
+### 5. Test with fakes, not with mocks
+
+```kotlin
+// ✅ GOOD : Controllable fake
+class FakeDangerModeService : DangerModeService {
+    private val _state = MutableStateFlow(DangerModeState())
+    override val state: StateFlow<DangerModeState> = _state
+    
+    fun setState(newState: DangerModeState) {
+        _state.value = newState
+    }
+}
+
+// ❌ AVOID : Complex mock
+val mockService = mock<DangerModeService>()
+whenever(mockService.state).thenReturn(MutableStateFlow(DangerModeState()))
+```
+
+## Complete sequence diagram
+
+```
+User    DangerMode  Movement  Orchestrator  GPS    SMS    Call
+ │       Service    Service                 Svc    Svc    Svc
+ │          │          │           │         │      │      │
+ │ Enter   │          │           │         │      │      │
+ │  zone   │          │           │         │      │      │
+ ├────────>│          │           │         │      │      │
+ │         │          │           │         │      │      │
+ │      Hazard        │           │         │      │      │
+ │    detected        │           │         │      │      │
+ │         │          │           │         │      │      │
+ │         │ Enable   │           │         │      │      │
+ │         │ auto     │           │         │      │      │
+ │         │          │           │         │      │      │
+ │  Fall   │          │           │         │      │      │
+ ├──────────────────> │           │         │      │      │
+ │         │          │           │         │      │      │
+ │         │       Detects        │         │      │      │
+ │         │       inactivity     │         │      │      │
+ │         │          │           │         │      │      │
+ │         │          │  State = Danger     │      │      │
+ │         │          ├──────────>│         │      │      │
+ │         │          │           │         │      │      │
+ │         │          │      Evaluates      │      │      │
+ │         │          │      conditions     │      │      │
+ │         │          │           │         │      │      │
+ │         │          │      Get position   │      │      │
+ │         │          │           ├────────>│      │      │
+ │         │          │           │<────────┤      │      │
+ │         │          │           │         │      │      │
+ │         │          │      Get contact    │      │      │
+ │         │          │      number         │      │      │
+ │         │          │           │         │      │      │
+ │         │          │      Send SMS       │      │      │
+ │         │          │           ├───────────────>│      │
+ │         │          │           │         │      │      │
+ │         │          │      Place call     │      │      │
+ │         │          │           ├─────────────────────>│
+ │         │          │           │         │      │      │
+ │<──────────────────────────────┴──────────┴──────┴──────┘
+ │         │          │      Success        │      │      │
+```
+
+## Summary
+
+Warnastrophy's Danger Mode is a sophisticated system that:
+
+1. **Automatically detects** dangerous situations via:
+   - Hazard zones
+   - Motion sensors (falls, accidents)
+
+2. **Coordinates** several services:
+   - DangerModeService for status
+   - MovementService for detection
+   - GPS for location
+   - Contacts for emergency numbers
+
+3. **Performs configurable actions**:
+   - Sends SMS messages with location
+   - Makes emergency phone calls
+   - Optional voice confirmation
+
+4. **Robust error handling**:
+   - Missing permissions
+   - Unconfigured contacts
+   - Sending failures
+
+5. **Respects privacy**:
+   - Manual activation/deactivation possible
+   - Confirmation before action
+   - User preferences respected
+
+## Resources
+
+- [Android Location Services](https://developer.android.com/training/location)
+- [Android Sensor API](https://developer.android.com/guide/topics/sensors/sensors_overview)
+- [SmsManager](https://developer.android.com/reference/android/telephony/SmsManager)
+- [Foreground Services](https://developer.android.com/guide/components/foreground-services)
