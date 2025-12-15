@@ -311,3 +311,178 @@ object Activities {
                            │
                            └─── "No" ───→ [Cancel]
 ```
+
+#### Orchestrator state
+
+```kotlin
+data class OrchestratorState(
+    val isWaitingForConfirmation: Boolean = false,
+    val pendingAction: PendingEmergencyAction? = null,
+    val confirmationTimeoutSeconds: Int = 0,
+    val lastActionTaken: EmergencyActionResult? = null
+)
+```
+
+#### Emergency actions
+
+```kotlin
+sealed class PendingEmergencyAction {
+    data class SendSms(
+        val phoneNumber: String,
+        val message: EmergencyMessage
+    )
+    
+    data class MakeCall(
+        val phoneNumber: String
+    )
+    
+    data class SendSmsAndCall(
+        val phoneNumber: String,
+        val message: EmergencyMessage
+    )
+}
+```
+
+#### Continuous monitoring
+
+```kotlin
+fun startMonitoring() {
+    monitoringJob = scope.launch {
+        combine(
+            dangerModeService.state,
+            movementService.movementState,
+            userPreferencesRepository.getUserPreferences
+        ) { dangerState, movementState, preferences ->
+            Triple(dangerState, movementState, preferences.dangerModePreferences)
+        }
+        .collectLatest { (dangerState, movementState, preferences) ->
+            evaluateDangerConditions(dangerState, movementState, preferences)
+        }
+    }
+}
+```
+
+**Triggering conditions** : 
+
+```kotlin
+private suspend fun evaluateDangerConditions(...) {
+    val shouldTrigger =
+        dangerState.isActive &&
+        dangerState.activatingHazard != null &&
+        preferences.alertMode &&
+        preferences.inactivityDetection &&
+        movementState is MovementState.Danger
+    
+    if (!shouldTrigger) return
+    
+    // Avoid multiple triggerings
+    if (_state.value.isWaitingForConfirmation || 
+        _state.value.lastActionTaken != null) {
+        return
+    }
+    
+    triggerEmergencyProtocol(preferences)
+}
+```
+
+### 4. Emergency services
+
+#### `SmsSender`
+
+**Interface** : 
+
+```kotlin
+fun interface SmsSender {
+    fun sendSms(phoneNumber: String, message: EmergencyMessage)
+}
+```
+
+**Implementation** : 
+
+```kotlin
+class SmsManagerSender(context: Context) : SmsSender {
+    private val smsManager = 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.getSystemService(SmsManager::class.java)
+        } else {
+            @Suppress("DEPRECATION") SmsManager.getDefault()
+        }
+    
+    override fun sendSms(phoneNumber: String, message: EmergencyMessage) {
+        require(phoneNumber.isNotBlank()) {
+            "Phone number cannot be empty. Please add an emergency contact."
+        }
+        require(phoneNumber.any { it.isDigit() }) {
+            "Invalid phone number format: $phoneNumber"
+        }
+        
+        smsManager.sendTextMessage(
+            phoneNumber,
+            null,
+            message.toStringMessage(),
+            null,
+            null
+        )
+    }
+}
+```
+
+**Message format** : 
+
+```kotlin
+data class EmergencyMessage(
+    val location: Location,
+    val timestamp: Long = System.currentTimeMillis()
+) {
+    fun toStringMessage(): String {
+        return """
+            🚨 EMERGENCY ALERT
+            I need help!
+            Location: https://maps.google.com/?q=${location.latitude},${location.longitude}
+            Time: ${formatTimestamp(timestamp)}
+        """.trimIndent()
+    }
+}
+```
+
+#### `CallSender`
+
+**Interface** : 
+
+```kotlin
+fun interface CallSender {
+    fun placeCall(phoneNumber: String)
+}
+```
+
+**Implementation** : 
+
+```kotlin
+class CallIntentCaller(
+    private val appContext: Context,
+    private val defaultNumber: String
+) : CallSender {
+    override fun placeCall(phoneNumber: String) {
+        val num = phoneNumber.ifBlank { defaultNumber }
+        
+        // Check CALL_PHONE permission
+        val granted = ContextCompat.checkSelfPermission(
+            appContext,
+            android.Manifest.permission.CALL_PHONE
+        ) == PackageManager.PERMISSION_GRANTED
+        
+        if (!granted) return
+        
+        val intent = Intent(Intent.ACTION_CALL).apply {
+            data = "tel:$num".toUri()
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        appContext.startActivity(intent)
+    }
+}
+```
+
+### 5. GpsService
+
+**Responsibility**: Provide GPS location for emergency messages
+
