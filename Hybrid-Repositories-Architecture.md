@@ -357,3 +357,311 @@ private suspend fun updateBothRepositories(
 ```
 
 ### 3. `HybridUserPreferencesRepository`
+
+#### Characteristics
+- Manages user preferences (alerts, theme, etc.)
+- Local : Jetpack DataStore (Protobuf)
+- Remote : Firestore
+- Automatic synchronization on startup
+
+#### Preferences structure
+
+```kotlin
+data class UserPreferences(
+    val dangerModePreferences: DangerModePreferences,
+    val themePreferences: Boolean // Dark mode
+)
+
+data class DangerModePreferences(
+    val alertMode: Boolean,
+    val inactivityDetection: Boolean,
+    val automaticSms: Boolean,
+    val automaticCalls: Boolean
+)
+```
+
+#### Observation with synchronization
+
+```kotlin
+override val getUserPreferences: Flow<UserPreferences> = flow {
+    emitAll(
+        local.getUserPreferences
+            // Remote → local synchronization on startup
+            .onStart { syncRemoteToLocal() }
+            // Fallback to remote if local failure
+            .catch { error ->
+                emitAll(
+                    remote.getUserPreferences.catch { throw error }
+                )
+            }
+    )
+}
+```
+
+#### Preferences update
+
+```kotlin
+override suspend fun setAlertMode(enabled: Boolean) {
+    updateBothRepositories { setAlertMode(enabled) }
+}
+
+private suspend fun updateBothRepositories(
+    update: suspend UserPreferencesRepository.() -> Unit
+) {
+    // 1. Local update
+    local.update()
+    
+    // 2. Check remote availability
+    val shouldUpdateRemote = syncMutex.withLock { isRemoteAvailable }
+    if (!shouldUpdateRemote) return
+    
+    // 3. Remote update (best effort)
+    if (isRemoteAvailable) {
+        try {
+            remote.update()
+        } catch (e: Exception) {
+            syncMutex.withLock { isRemoteAvailable = false }
+            Log.w(TAG, "Remote update failed")
+        }
+    }
+}
+```
+
+#### Complete synchronization
+
+```kotlin
+private suspend fun syncRemoteToLocal() {
+    syncMutex.withLock {
+        try {
+            // 1. Retrieve remote preferences
+            remote.getUserPreferences.first().let { remotePrefs ->
+                // 2. Apply all preferences to local
+                with(local) {
+                    setAlertMode(remotePrefs.dangerModePreferences.alertMode)
+                    setInactivityDetection(remotePrefs.dangerModePreferences.inactivityDetection)
+                    setAutomaticSms(remotePrefs.dangerModePreferences.automaticSms)
+                    setDarkMode(remotePrefs.themePreferences)
+                }
+            }
+            isRemoteAvailable = true
+        } catch (e: Exception) {
+            isRemoteAvailable = false
+            Log.w(TAG, "Remote update failed")
+        }
+    }
+}
+```
+
+## Remote availability status management
+
+### Availability flag
+
+Each hybrid repository holds an `isRemoteAvailable` flag : 
+
+```kotlin
+private var isRemoteAvailable = true
+```
+
+**States** : 
+- `true` : The remote is available, the synchronization operations are attempted
+- `false` : The remote is unavailable, the remote operations are ignored
+
+### State transitions
+
+```
+     ┌─────────────────┐
+     │   Remote        │
+     │  Available      │
+     │  (true)         │
+     └────┬────────────┘
+          │
+          │ Remote operation fails
+          ▼
+     ┌─────────────────┐
+     │   Remote        │
+     │  Unavailable    │
+     │  (false)        │
+     └────┬────────────┘
+          │
+          │ Remote operation succeeds
+          ▼
+     ┌─────────────────┐
+     │   Remote        │
+     │  Available      │
+     │  (true)         │
+     └─────────────────┘
+```
+
+### Thread-safe synchronization
+
+```kotlin
+private val syncMutex = Mutex()
+
+// Thread-safe reading
+val shouldUpdateRemote = syncMutex.withLock { isRemoteAvailable }
+
+// Thread-safe writing
+syncMutex.withLock { isRemoteAvailable = false }
+```
+
+The `Mutex` ensures that only one coroutine at a time can modify the flag.
+
+## Usage scenarios
+
+### Scenario 1: Startup with connection
+
+```
+1. App starts
+2. User authenticated → Hybrid repositories initialized
+3. ViewModel observes data
+4. HybridRepository attempts remote read
+5. Success → Data synchronized to local
+6. Data displayed in UI
+7. isRemoteAvailable = true
+```
+
+### Scenario 2: Offline startup
+
+```
+1. App starts (no connection)
+2. User authenticated → Hybrid repositories initialized
+3. ViewModel observes data
+4. HybridRepository attempts remote read
+5. Failure → Fallback to local
+6. Local data displayed in UI
+7. isRemoteAvailable = false
+8. [Connection restored]
+9. Next operation succeeds → isRemoteAvailable = true
+```
+
+## Best practices
+
+### 1. Always use the hybrid repository via interface
+
+```kotlin
+// ❌ BAD: Strong coupling
+class ContactViewModel(
+    private val repository: HybridContactRepository)
+
+
+// ✅ GOOD: Loose coupling
+class ContactViewModel(
+    private val repository: ContactsRepository)
+
+```
+
+### 2. Handle synchronization errors
+
+```kotlin
+viewModelScope.launch {
+    try {
+        repository.addContact(userId, contact)
+        _uiState.update { it.copy(message = "Add contact") }
+    } catch (e: Exception) {
+        _uiState.update { 
+            it.copy(errorMessage = "Locally saved, waiting for remote")
+        }
+    }
+}
+```
+
+### 3. Observe instead of polling
+
+```kotlin
+// ❌ Bad : Polling
+viewModelScope.launch {
+    while (true) {
+        val contacts = repository.getAllContacts(userId)
+        _contacts.value = contacts
+        delay(1000)
+    }
+}
+
+// ✅ Good : Reactive observation
+init {
+    viewModelScope.launch {
+        repository.observeContacts(userId).collect { contacts ->
+            _contacts.value = contacts
+        }
+    }
+}
+```
+
+### 4. Initialize according to authentication status
+
+```kotlin
+// Dans MainActivity ou Application
+fun initRepositories(user: FirebaseUser?) {
+    if (user != null) {
+        // Hybrid mode with sync
+        ContactRepositoryProvider.initHybrid(context, db)
+    } else {
+        // Local mode only
+        ContactRepositoryProvider.initLocal(context)
+    }
+}
+```
+
+### 5. Log the synchronization operations
+
+```kotlin
+private suspend fun syncRemoteToLocal() {
+    Log.d(TAG, "Starting sync: remote → local")
+    try {
+        // Synchronisation
+        Log.d(TAG, "Sync completed successfully")
+    } catch (e: Exception) {
+        Log.e(TAG, "Sync failed: ${e.localizedMessage}")
+    }
+}
+```
+
+## Decision diagram
+
+```
+                    ┌─────────────────┐
+                    │ User launches   │
+                    │      app        │
+                    └────────┬────────┘
+                             │
+                             ▼
+                    ┌─────────────────┐
+                    │ Is user         │
+                    │ authenticated?  │
+                    └────┬───────┬────┘
+                         │       │
+                    Yes  │       │  No
+                         │       │
+                         ▼       ▼
+           ┌──────────────┐   ┌──────────────┐
+           │ Initialize   │   │ Initialize   │
+           │   Hybrid     │   │    Local     │
+           │ Repositories │   │ Repositories │
+           └──────┬───────┘   └──────┬───────┘
+                  │                  │
+                  ▼                  ▼
+       ┌──────────────────┐  ┌──────────────┐
+       │ Try remote first │  │ Local only   │
+       │ Fallback to local│  │ No sync      │
+       └──────────────────┘  └──────────────┘
+```
+
+## Summary
+
+Warnastrophy's hybrid repositories offer a robust architecture for managing data in both online and offline modes:
+
+1. **Remote-First strategy** for reads with local fallback
+2. **Local-First strategy** for writes with best-effort remote sync
+3. **Automatic management of remote availability status**
+4. **Transparent synchronization** invisible to the UI
+5. **Reactive support** via Kotlin Flow
+
+This architecture ensures that the application always works, even in the event of a network problem, while maintaining data consistency whenever possible.
+
+## Resources
+
+- [Room Persistence Library](https://developer.android.com/training/data-storage/room)
+- [Jetpack DataStore](https://developer.android.com/topic/libraries/architecture/datastore)
+- [Firebase Firestore](https://firebase.google.com/docs/firestore)
+- [Kotlin Coroutines](https://kotlinlang.org/docs/coroutines-overview.html)
+- [Kotlin Flow](https://kotlinlang.org/docs/flow.html)
