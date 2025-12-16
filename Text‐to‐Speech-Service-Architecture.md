@@ -1,8 +1,8 @@
-This page describes the architecture of Warnastrophy's vocal synthesis service (Text-to-speech), used for vocal communication and the audio alerts in danger mode.
+This page describes the architecture of Warnastrophy's vocal synthesis service (Text-to-speech), used for voice communication and the audio alerts in danger mode.
 
 ## Overview
 
-The `TextToSpeechService` is a vocal synthesis service that : 
+The `TextToSpeechService` is a voice synthesis service that : 
 - Converts text to synthesized speech
 - Provides audio alerts in emergency situations
 - Exposes the synthesis status for the UI
@@ -115,3 +115,114 @@ data class TextToSpeechUiState(
 └──────────────┘
 ```
 
+## Interface and implementation
+
+### `TextToSpeechServiceInterface` interface
+
+```kotlin
+interface TextToSpeechServiceInterface {
+    val uiState: StateFlow<TextToSpeechUiState>
+    
+    /**
+     * Synthesizes the provided text into speech.
+     * If the engine is not initialized, queues the text.
+     * 
+     * @param text The text to synthesize
+     */
+    fun speak(text: String)
+    
+     /**
+     * Stops the current synthesis and resets the state.
+     * The engine remains available for new syntheses.
+     */
+    fun destroy()
+}
+```
+
+### Main implementation
+
+```kotlin
+class TextToSpeechService(
+    private val context: Context,
+    private val errorHandler: ErrorHandler
+) : OnInitListener, TextToSpeechServiceInterface
+```
+
+**Inheritance** : 
+
+- `OnInitListener` : To handle the asynchronous initialization of the TTS engine
+- `TextToSpeechServiceInterface` : Public interface of the service
+
+## Voice synthesis mechanism
+
+### 1. Asynchronous initialization
+
+```kotlin
+private var textToSpeech: TextToSpeech = TextToSpeech(context, this)
+private var isInitialized = false
+private var pendingText: String? = null
+
+override fun onInit(status: Int) {
+    isInitialized = status == TextToSpeech.SUCCESS
+    
+    if (isInitialized) {
+        // Engine configuration
+        textToSpeech.language = Locale.getDefault()
+        textToSpeech.setOnUtteranceProgressListener(utteranceListener)
+        
+        // Pending text synthesis
+        pendingText?.let {
+            speak(it)
+            pendingText = null
+        }
+    } else {
+        // Initialization error
+        _uiState.update {
+            it.copy(errorMessage = "TTS initialization failed")
+        }
+        errorHandler.addErrorToScreen(
+            ErrorType.TEXT_TO_SPEECH_ERROR,
+            Screen.Communication
+        )
+    }
+}
+```
+
+**Initialization flow** : 
+
+```
+TextToSpeechService created
+       │
+       ▼
+TextToSpeech(context, this)
+       │
+       │ [Asynchronous initialization]
+       │
+       ▼
+onInit(status) called
+       │
+       ├─── SUCCESS ──────┐
+       │                  ▼
+       │          ┌──────────────┐
+       │          │ Configure    │
+       │          │ language     │
+       │          └──────┬───────┘
+       │                 │
+       │                 ▼
+       │          ┌──────────────┐
+       │          │ Set listener │
+       │          └──────┬───────┘
+       │                 │
+       │                 ▼
+       │          ┌──────────────┐
+       │          │ Speak pending│
+       │          │    text      │
+       │          └──────────────┘
+       │
+       └─── ERROR ────────┐
+                          ▼
+                  ┌──────────────┐
+                  │ Set error    │
+                  │   message    │
+                  └──────────────┘
+```
