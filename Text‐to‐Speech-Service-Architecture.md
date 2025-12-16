@@ -688,3 +688,42 @@ T=2s    onDone()
         └─→ isSpeaking = false
 ```
 
+### Scenario 3 : Synthesis error
+
+```
+T=0s    [Normal initialization]
+
+T=2s    speak("Test message")
+        └─→ engine.speak() returns ERROR
+
+T=2s    Error handling
+        ├─→ errorMessage = "Speech synthesis error"
+        ├─→ rms = 0.0
+        ├─→ errorHandler.addError(TEXT_TO_SPEECH_ERROR)
+        └─→ UI displays error
+
+[Synthesis failed]
+```
+
+### Scenario 4 : Synthesis interruption
+
+```
+T=0s    speak("This is a long message that will be interrupted")
+        └─→ onStart()
+
+T=1s    [On-going synthesis, isSpeaking = true]
+
+T=1.5s  speak("Emergency alert") called
+        ├─→ Mode QUEUE_FLUSH
+        ├─→ Previous synthesis interrupted
+        └─→ New synthesis begins
+
+T=1.6s  onStart("new_utteranceId")
+        └─→ spokenText = "Emergency alert"
+
+T=3s    onDone("new_utteranceId")
+        └─→ Alert synthesis completed
+```
+
+### Scenario 5 : Initialization failed
+
