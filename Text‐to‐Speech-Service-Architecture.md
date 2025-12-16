@@ -226,3 +226,47 @@ onInit(status) called
                   │   message    │
                   └──────────────┘
 ```
+
+### 2. `UtteranceProgressListener`
+
+```kotlin
+private val utteranceListener = object : UtteranceProgressListener() {
+    override fun onStart(utteranceId: String?) {
+        _uiState.value = _uiState.value.copy(
+            isSpeaking = true,
+            rms = DEFAULT_RMS,  // 20.0f
+            errorMessage = null,
+            spokenText = _uiState.value.spokenText ?: pendingText
+        )
+    }
+    
+    override fun onDone(utteranceId: String?) {
+        _uiState.value = _uiState.value.copy(
+            isSpeaking = false,
+            rms = 0f,
+            spokenText = null
+        )
+    }
+    
+    override fun onError(utteranceId: String?, errorCode: Int) {
+        _uiState.value = _uiState.value.copy(
+            rms = 0f,
+            errorMessage = "Speech synthesis error"
+        )
+        errorHandler.addErrorToScreen(
+            ErrorType.TEXT_TO_SPEECH_ERROR,
+            Screen.Communication
+        )
+        destroy()
+    }
+}
+```
+
+**Synthesis lifecycle callbacks** : 
+
+| Callback | Triggering | Action |
+|----------|---------------|--------|
+| `onStart()` | Start synthesis | `isSpeaking = true`, `rms = 20.0` |
+| `onDone()` | Eng synthesis | `isSpeaking = false`, reset state |
+| `onError()` | Synthesis error | Set error, call `destroy()` |
+
