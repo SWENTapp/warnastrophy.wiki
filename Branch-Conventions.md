@@ -44,7 +44,7 @@
    - `ci/integrate-sonarcloud`
    - `ci/trigger-only-on-pr`
 
-5. ### **`release`**
+5. ### **`release/`**
 
    This prefix is used for branches that are preparing a new release. Release branches help stabilize code for deployment and allow final bug fixes or documentation updates before going live.
 
