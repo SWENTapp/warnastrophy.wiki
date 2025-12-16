@@ -1123,7 +1123,7 @@ The service is used to:
 
 Unlike Speech-to-Text, which uses suspended coroutines, TTS uses an asynchronous callback model based on Android SDK listeners.
 
-## Ressources
+## Resources
 
 - [Android TextToSpeech](https://developer.android.com/reference/android/speech/tts/TextToSpeech)
 - [UtteranceProgressListener](https://developer.android.com/reference/android/speech/tts/UtteranceProgressListener)
