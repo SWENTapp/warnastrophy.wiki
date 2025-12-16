@@ -886,3 +886,219 @@ fun speakWithCallback(
     speak(text)
 }
 ```
+
+## Resources clean-up
+
+### In Activity/Fragment
+
+```kotlin
+class CommunicationActivity : ComponentActivity() {
+    private val ttsService by lazy {
+        StateManagerService.textToSpeechService
+    }
+    
+    override fun onPause() {
+        super.onPause()
+        // Stop synthesis when pausing
+        ttsService.destroy()
+    }
+    
+    override fun onDestroy() {
+        super.onDestroy()
+        // Complete shutdown when destroyed
+        (ttsService as? TextToSpeechService)?.shutdown()
+    }
+}
+```
+
+### In Composable
+
+```kotlin
+@Composable
+fun VoiceAlertScreen() {
+    val ttsService = remember {
+        StateManagerService.textToSpeechService
+    }
+    
+    DisposableEffect(Unit) {
+        onDispose {
+            ttsService.destroy()
+        }
+    }
+    
+    // ... rest of composable
+}
+```
+### In ViewModel
+
+```kotlin
+class EmergencyViewModel(
+    private val ttsService: TextToSpeechServiceInterface
+) : ViewModel() {
+    
+    fun announceEmergency(message: String) {
+        ttsService.speak(message)
+    }
+    
+    override fun onCleared() {
+        super.onCleared()
+        ttsService.destroy()
+    }
+}
+```
+
+## Best practices
+
+### 1. Always check before initialization
+
+```kotlin
+// ❌ BAD
+fun speak(text: String) {
+    textToSpeech.speak(text, TextToSpeech.QUEUE_FLUSH, null, "id")
+}
+
+// ✅ GOOD
+fun speak(text: String) {
+    if (!isInitialized) {
+        pendingText = text
+        textToSpeech = TextToSpeech(context, this)
+        return
+    }
+    textToSpeech.speak(text, TextToSpeech.QUEUE_FLUSH, null, "id")
+}
+```
+
+### 2. Clean-up resources
+
+```kotlin
+// ❌ BAD
+class MyActivity : Activity() {
+    private val tts = TextToSpeechService(this, ErrorHandler())
+    // Service never clean-up - memory leak !
+}
+
+// ✅ GOOD
+class MyActivity : Activity() {
+    private val tts = TextToSpeechService(this, ErrorHandler())
+    
+    override fun onDestroy() {
+        super.onDestroy()
+        tts.shutdown()
+    }
+}
+```
+
+### 3. Use `QUEUE_FLUSH` for the alerts
+
+```kotlin
+// ✅ GOOD - Emergency alerts
+fun announceEmergency(message: String) {
+    // QUEUE_FLUSH : interrompt immédiatement
+    textToSpeech.speak(message, TextToSpeech.QUEUE_FLUSH, null, id)
+}
+
+// ✅ GOOD - Sequential informations
+fun announceDirections(steps: List<String>) {
+    steps.forEachIndexed { index, step ->
+        val mode = if (index == 0) {
+            TextToSpeech.QUEUE_FLUSH
+        } else {
+            TextToSpeech.QUEUE_ADD
+        }
+        textToSpeech.speak(step, mode, null, "step_$index")
+    }
+}
+```
+
+### 4. Observe the state for the UI
+
+```kotlin
+// ✅ GOOD
+@Composable
+fun SpeechIndicator() {
+    val ttsState by ttsService.uiState.collectAsState()
+    
+    if (ttsState.isSpeaking) {
+        AnimatedSpeakerIcon()
+    }
+}
+```
+
+### 5. Manage languages gracefully
+
+```kotlin
+// ✅ GOOD
+fun speakInUserLanguage(text: String) {
+    val userLocale = Locale.getDefault()
+    val isSupported = ttsService.setLanguage(userLocale)
+    
+    if (!isSupported) {
+        Log.w(TAG, "Language $userLocale not supported, falling back to English")
+        ttsService.setLanguage(Locale.ENGLISH)
+    }
+    
+    ttsService.speak(text)
+}
+```
+
+## Complete sequence diagram
+
+```
+User    UI/Comp   TTS        Android      Utterance
+        osable   Service    TTS Engine    Listener
+ │         │        │           │            │
+ │ Action  │        │           │            │
+ │ urgence │        │           │            │
+ ├────────>│        │           │            │
+ │         │        │           │            │
+ │         │ speak  │           │            │
+ │         │("alert")           │            │
+ │         ├───────>│           │            │
+ │         │        │           │            │
+ │         │     isInit?        │            │
+ │         │        │           │            │
+ │         │     if not:        │            │
+ │         │     pending        │            │
+ │         │        │           │            │
+ │         │     if yes:        │            │
+ │         │        │ speak     │            │
+ │         │        ├──────────>│            │
+ │         │        │           │            │
+ │         │        │      onStart           │
+ │         │        │<──────────┼───────────>│
+ │         │        │           │            │
+ │         │     isSpeaking     │            │
+ │         │     = true         │            │
+ │         │        │           │            │
+ │         │◄───────┤           │            │
+ │         │  state │           │            │
+ │         │        │           │            │
+ │  Hears  │        │           │            │
+ │ "alert" │        │           │            │
+ │<────────────────────────────────          │
+ │         │        │           │            │
+ │         │        │      [Synthesis]       │
+ │         │        │           │            │
+ │         │        │       onDone           │
+ │         │        │<──────────┼───────────>│
+ │         │        │           │            │
+ │         │     isSpeaking     │            │
+ │         │     = false        │            │
+ │         │        │           │            │
+ │         │◄───────┤           │            │
+ │         │  state │           │            │
+```
+
+## Comparison Speech-to-Text vs Text-to-Speech
+
+| Aspect | Speech-to-Text | Text-to-Speech |
+|--------|----------------|----------------|
+| **Direction** | Speech → Text | Text → Speech |
+| **Async** | Suspend coroutine | Callbacks listeners |
+| **RMS** | Reak (microphone) | Simulated (constante) |
+| **Retry** | Automatic on error | No retry |
+| **Queue** | N/A | QUEUE_FLUSH / QUEUE_ADD |
+| **Confirmation** | Parses "yes"/"no" | N/A |
+| **Pending** | N/A | pendingText if not init |
+| **Mock** | Returns true immediately | Sets isSpeaking=true |
+| **Utilisation** | Voice confirmation | Alerts, feedback |
