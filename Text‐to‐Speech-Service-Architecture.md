@@ -425,3 +425,207 @@ object StateManagerService {
     }
 }
 ```
+### `MainActivity`
+
+```kotlin
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        
+        // Initialization of all services
+        StateManagerService.init(applicationContext)
+        
+        // ... remaining code
+    }
+    
+    override fun onDestroy() {
+        super.onDestroy()
+        StateManagerService.shutdown()
+    }
+}
+```
+
+## Use in the application
+
+### 1. Voice alerts in Danger Mode
+
+```kotlin
+class DangerModeOrchestrator(
+    private val ttsService: TextToSpeechServiceInterface = 
+        StateManagerService.textToSpeechService
+) {
+    private fun announceEmergency() {
+        val message = "Emergency detected. Sending alert to emergency contacts."
+        ttsService.speak(message)
+    }
+    
+    fun onDangerDetected() {
+        announceEmergency()
+        // ... rest of the logic
+    }
+}
+```
+
+### 2. Voice confirmation with TTS + STT
+
+```kotlin
+@Composable
+fun VoiceConfirmationScreen(
+    ttsService: TextToSpeechServiceInterface,
+    sttService: SpeechToTextServiceInterface,
+    onConfirmed: () -> Unit,
+    onCancelled: () -> Unit
+) {
+    LaunchedEffect(Unit) {
+        // 1. Announce the question
+        ttsService.speak("Do you need help? Say yes or no.")
+        
+        // 2. Wait for the synthesis to finish
+        ttsService.uiState
+            .first { !it.isSpeaking }
+        
+        // 3. Listen the answer
+        try {
+            val confirmed = sttService.listenForConfirmation()
+            if (confirmed) {
+                ttsService.speak("Sending emergency alert now.")
+                onConfirmed()
+            } else {
+                ttsService.speak("Alert cancelled.")
+                onCancelled()
+            }
+        } catch (e: CancellationException) {
+            ttsService.speak("No response detected. Alert cancelled.")
+            onCancelled()
+        }
+    }
+    
+    // ... UI
+}
+```
+
+### 3. Voice feedback for actions
+
+```kotlin
+class EmergencyActionsViewModel(
+    private val ttsService: TextToSpeechServiceInterface
+) : ViewModel() {
+    
+    fun onSmsSent(success: Boolean) {
+        if (success) {
+            ttsService.speak("Emergency message sent successfully.")
+        } else {
+            ttsService.speak("Failed to send emergency message. Please try again.")
+        }
+    }
+    
+    fun onCallPlaced(success: Boolean) {
+        if (success) {
+            ttsService.speak("Calling emergency contact.")
+        } else {
+            ttsService.speak("Failed to place call. Please dial manually.")
+        }
+    }
+}
+```
+
+### 4. Voice instructions for navigation
+
+```kotlin
+class NavigationViewModel(
+    private val ttsService: TextToSpeechServiceInterface
+) : ViewModel() {
+    
+    fun announceDirection(direction: String, distance: Int) {
+        val message = "In $distance meters, $direction"
+        ttsService.speak(message)
+    }
+    
+    fun announceHazard(hazardType: String) {
+        val message = "Warning: $hazardType detected ahead. Proceed with caution."
+        ttsService.speak(message)
+    }
+}
+```
+
+## State visualization
+
+### Composable example
+
+```kotlin
+@Composable
+fun TextToSpeechIndicator(
+    service: TextToSpeechServiceInterface
+) {
+    val uiState by service.uiState.collectAsState()
+    
+    Column(
+        modifier = Modifier.padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Synthesis indicator
+        if (uiState.isSpeaking) {
+            CircularProgressIndicator()
+            Spacer(modifier = Modifier.height(8.dp))
+            Text("Speaking...")
+        }
+        
+        // On-going text
+        uiState.spokenText?.let { text ->
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center
+            )
+        }
+        
+        // RMS visualization (simulated)
+        if (uiState.isSpeaking && uiState.rms > 0f) {
+            SoundWaveVisualization(level = uiState.rms)
+        }
+        
+        // Error
+        uiState.errorMessage?.let { error ->
+            Text(
+                text = error,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
+}
+
+@Composable
+fun SoundWaveVisualization(level: Float) {
+    // Simplified visualization of sound waves
+    val animatedLevel by animateFloatAsState(
+        targetValue = level,
+        animationSpec = tween(durationMillis = 100)
+    )
+    
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(60.dp)
+    ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val centerY = size.height / 2
+            val amplitude = animatedLevel * 2
+            
+            // Draw wavy bars
+            for (i in 0 until 20) {
+                val x = (size.width / 20) * i
+                val height = amplitude * (sin(i * 0.5f) + 1)
+                
+                drawLine(
+                    color = Color.Green,
+                    start = Offset(x, centerY - height),
+                    end = Offset(x, centerY + height),
+                    strokeWidth = 4f
+                )
+            }
+        }
+    }
+}
+```
+
