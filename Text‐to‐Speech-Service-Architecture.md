@@ -53,3 +53,65 @@ The `TextToSpeechService` is a vocal synthesis service that :
               └─────────────────────┘
 ```
 
+## Service state
+
+### `TextToSpeechUiState`
+
+```kotlin
+data class TextToSpeechUiState(
+    val errorMessage: String? = null,    // Error message
+    val isSpeaking: Boolean = false,     // Currently synthesizing
+    val rms: Float = 0f,                 // Simulated level for visualization
+    val spokenText: String? = null       // Text currently being read
+)
+```
+
+**State transitions** : 
+
+```
+┌──────────────┐
+│   Initial    │
+│ isSpeaking   │
+│   = false    │
+└──────┬───────┘
+       │
+       │ speak("text")
+       ▼
+┌──────────────┐
+│  Initializing│ ← If not yet initialized
+│ pendingText  │
+│   = "text"   │
+└──────┬───────┘
+       │
+       │ onInit(SUCCESS)
+       ▼
+┌──────────────┐
+│  Speaking    │
+│ isSpeaking   │
+│   = true     │
+│ rms = 20.0   │
+│ spokenText   │
+└──────┬───────┘
+       │
+       │ onDone()
+       ▼
+┌──────────────┐
+│   Done       │
+│ isSpeaking   │
+│   = false    │
+│ rms = 0.0    │
+│ spokenText   │
+│   = null     │
+└──────┬───────┘
+       │
+       │ onError()
+       ▼
+┌──────────────┐
+│   Error      │
+│ errorMessage │
+│   set        │
+│ isSpeaking   │
+│   = false    │
+└──────────────┘
+```
+
