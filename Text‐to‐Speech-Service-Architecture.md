@@ -978,7 +978,7 @@ fun `pending text is spoken after initialization`() {
     service.speak("Pending message")
     
     // Then - check pendingText is saved
-    // (nécessite reflection ou méthode de test)
+    // (requires reflection or test method)
     
     // When - initialization
     service.onInit(TextToSpeech.SUCCESS)
