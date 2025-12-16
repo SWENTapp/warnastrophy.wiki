@@ -48,7 +48,7 @@
 
    This prefix is used for branches that are preparing a new release. Release branches help stabilize code for deployment and allow final bug fixes or documentation updates before going live.
 
-   **Format:** `release/<version-number>
+   **Format:** `release/<version-number>`
 
    **Examples:**
    - `release/1.0.0`
