@@ -48,8 +48,8 @@ The `TextToSpeechService` is a vocal synthesis service that :
                            ▼
               ┌─────────────────────┐
               │  UI / Orchestrator  │
-              │  Appelle speak()    │
-              │  Observe uiState    │
+              │  Calls speak()      │
+              │  Observes uiState   │
               └─────────────────────┘
 ```
 
