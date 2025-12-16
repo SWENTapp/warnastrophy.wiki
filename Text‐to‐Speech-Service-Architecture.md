@@ -629,3 +629,62 @@ fun SoundWaveVisualization(level: Float) {
 }
 ```
 
+## Usage scenarios
+
+### Scenario 1 : Simple synthesis after initialization
+
+```
+T=0s    Service created
+        ├─→ TextToSpeech(context, this)
+        └─→ Asynchronous initialization ...
+
+T=0.5s  onInit(SUCCESS)
+        ├─→ isInitialized = true
+        ├─→ language = Locale.getDefault()
+        └─→ listener configured
+
+T=2s    speak("Emergency alert") called
+        ├─→ spokenText = "Emergency alert"
+        ├─→ utteranceId = "1234567890"
+        └─→ engine.speak(QUEUE_FLUSH)
+
+T=2.1s  onStart("1234567890")
+        ├─→ isSpeaking = true
+        ├─→ rms = 20.0
+        └─→ UI displays indicator
+
+T=4s    onDone("1234567890")
+        ├─→ isSpeaking = false
+        ├─→ rms = 0.0
+        └─→ spokenText = null
+
+[Synthesis completed]
+```
+
+### Scenario 2 : Synthesis with `pendingText`
+
+```
+T=0s    Service created
+        └─→ TextToSpeech(context, this)
+
+T=0.1s  speak("Help needed") called IMMEDIATELY
+        ├─→ isInitialized = false
+        ├─→ pendingText = "Help needed"
+        ├─→ textToSpeech = TextToSpeech(context, this)
+        └─→ return (no synthesis)
+
+T=0.5s  onInit(SUCCESS)
+        ├─→ isInitialized = true
+        ├─→ Configure language and listener
+        ├─→ pendingText = "Help needed"
+        └─→ speak("Help needed")
+            ├─→ Synthesis completed
+            └─→ pendingText = null
+
+T=0.6s  onStart()
+        └─→ isSpeaking = true
+
+T=2s    onDone()
+        └─→ isSpeaking = false
+```
+
