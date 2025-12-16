@@ -947,6 +947,114 @@ class EmergencyViewModel(
 }
 ```
 
+## Tests
+
+### Unit tests
+
+```kotlin
+@Test
+fun `speak sets spoken text in state`() {
+    // Given
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val service = TextToSpeechService(context, ErrorHandler())
+    
+    // Simulate successful initialization
+    service.onInit(TextToSpeech.SUCCESS)
+    
+    // When
+    service.speak("Test message")
+    
+    // Then
+    assertEquals("Test message", service.uiState.value.spokenText)
+}
+
+@Test
+fun `pending text is spoken after initialization`() {
+    // Given
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val service = TextToSpeechService(context, ErrorHandler())
+    
+    // When - speak before initialization
+    service.speak("Pending message")
+    
+    // Then - check pendingText is saved
+    // (nécessite reflection ou méthode de test)
+    
+    // When - initialization
+    service.onInit(TextToSpeech.SUCCESS)
+    
+    // Then - message should be synthesized
+    assertEquals("Pending message", service.uiState.value.spokenText)
+}
+
+@Test
+fun `onError sets error message and stops speaking`() {
+    // Given
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val errorHandler = mock<ErrorHandler>()
+    val service = TextToSpeechService(context, errorHandler)
+    
+    // When
+    service.utteranceListener.onError("utterance1", TextToSpeech.ERROR_SYNTHESIS)
+    
+    // Then
+    assertNotNull(service.uiState.value.errorMessage)
+    assertFalse(service.uiState.value.isSpeaking)
+    verify(errorHandler).addErrorToScreen(
+        ErrorType.TEXT_TO_SPEECH_ERROR,
+        Screen.Communication
+    )
+}
+```
+
+### Integration tests
+
+```kotlin
+@Test
+fun `full TTS flow with mock engine`() = runTest {
+    // Given
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val service = TextToSpeechService(context, ErrorHandler())
+    
+    // Simulate initialization
+    service.onInit(TextToSpeech.SUCCESS)
+    
+    // When - synthesis
+    service.speak("Test message")
+    
+    // Simulate callbacks
+    service.utteranceListener.onStart("utterance1")
+    assertTrue(service.uiState.value.isSpeaking)
+    
+    advanceTimeBy(2000) // Simulate synthesis duration
+    
+    service.utteranceListener.onDone("utterance1")
+    assertFalse(service.uiState.value.isSpeaking)
+}
+```
+
+### Tests with MockTextToSpeechService
+
+```kotlin
+@Test
+fun `orchestrator announces emergency via TTS`() = runTest {
+    // Given
+    val mockTts = MockTextToSpeechService()
+    val orchestrator = DangerModeOrchestrator(
+        ttsService = mockTts
+    )
+    
+    // When
+    orchestrator.triggerEmergencyProtocol(preferences)
+    
+    // Then
+    val state = mockTts.uiState.value
+    assertTrue(state.isSpeaking)
+    assertNotNull(state.spokenText)
+    assertTrue(state.spokenText!!.contains("Emergency"))
+}
+```
+
 ## Best practices
 
 ### 1. Always check before initialization
