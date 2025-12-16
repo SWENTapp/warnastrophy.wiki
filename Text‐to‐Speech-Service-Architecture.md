@@ -1102,3 +1102,23 @@ User    UI/Comp   TTS        Android      Utterance
 | **Pending** | N/A | pendingText if not init |
 | **Mock** | Returns true immediately | Sets isSpeaking=true |
 | **Utilisation** | Voice confirmation | Alerts, feedback |
+
+## Summary
+
+Warnastrophy's `TextToSpeechService` is a robust component that:
+
+1. **Handles asynchronous initialization** of the Android TTS engine
+2. **Queues** texts before initialization
+3. **Provides real-time status** via StateFlow
+4. **Supports interruptions** with QUEUE_FLUSH
+5. **Handles errors** robustly
+6. **Cleans up resources** properly
+7. **Supports testing** via interface and mock
+
+The service is used to:
+- Announce detected emergencies
+- Give voice instructions
+- Provide feedback on actions
+- Communicate with the user hands-free
+
+Unlike Speech-to-Text, which uses suspended coroutines, TTS uses an asynchronous callback model based on Android SDK listeners.
