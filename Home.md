@@ -64,6 +64,8 @@ Warnastophy is intended for any user, but is especially useful for those living 
 
 [Hybrid Repositories Architecture](https://github.com/SWENTapp/warnastrophy/wiki/Hybrid-Repositories-Architecture)
 
+[Speech-To-Text Service Architecture](https://github.com/SWENTapp/warnastrophy/wiki/Speech%E2%80%90to%E2%80%90Text-Service-Architecture)
+
 [Danger Mode Architecture](https://github.com/SWENTapp/warnastrophy/wiki/Danger-Mode-Architecture)
 
 ## Credits
