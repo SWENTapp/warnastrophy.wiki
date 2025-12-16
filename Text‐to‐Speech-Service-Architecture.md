@@ -270,3 +270,85 @@ private val utteranceListener = object : UtteranceProgressListener() {
 | `onDone()` | Eng synthesis | `isSpeaking = false`, reset state |
 | `onError()` | Synthesis error | Set error, call `destroy()` |
 
+**Difference with Speech-to-Text** : 
+
+- No automatic restart on error
+- Simulated RMS (constant) vs. actual microphone RMS
+- No parsing/confirmation logic
+
+### 3. `speak()` function
+
+```kotlin
+override fun speak(text: String) {
+    pendingText = text
+    if (text.isBlank()) return
+    
+    // Reset if necessary
+    if (!isInitialized) {
+        textToSpeech = TextToSpeech(context, this)
+        return // Will be synchronized after onInit via pendingText
+    }
+    
+    val engine = textToSpeech
+    
+    // Update state
+    _uiState.value = _uiState.value.copy(spokenText = text)
+    
+    // Generation of a unique ID for this synthesis
+    val utteranceId = System.currentTimeMillis().toString()
+    
+    // Synthesis with QUEUE_FLUSH mode (replaces any ongoing synthesis)
+    val result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+    
+    if (result == TextToSpeech.ERROR) {
+        _uiState.value = _uiState.value.copy(
+            rms = 0f,
+            errorMessage = "Speech synthesis error"
+        )
+        errorHandler.addErrorToScreen(
+            ErrorType.TEXT_TO_SPEECH_ERROR,
+            Screen.Communication
+        )
+    }
+}
+```
+
+**Queue modes** : 
+
+```kotlin
+// QUEUE_FLUSH : Replaces the ongoing synthesis
+engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+
+// QUEUE_ADD : Add to queue
+engine.speak(text, TextToSpeech.QUEUE_ADD, null, utteranceId)
+```
+
+**In Warnastrophy**: `QUEUE_FLUSH` is used to ensure that emergency alerts are immediately audible.
+
+### 4. pendingText handling
+
+```kotlin
+private var pendingText: String? = null
+
+// When calling speak() before initialization
+override fun speak(text: String) {
+    pendingText = text
+    if (!isInitialized) {
+        textToSpeech = TextToSpeech(context, this)
+        return // Pending text
+    }
+    // ... normal synthesis
+}
+
+// After initialization
+override fun onInit(status: Int) {
+    if (status == TextToSpeech.SUCCESS) {
+        // ... configuration
+        
+        pendingText?.let {
+            speak(it)
+            pendingText = null
+        }
+    }
+}
+```
