@@ -60,6 +60,8 @@ Warnastophy is intended for any user, but is especially useful for those living 
 ## Architecture
 [Architecture Diagram](https://github.com/user-attachments/assets/567518f7-10b5-45b8-a115-bc8195c0fd60)
 
+[Danger Mode Architecture](https://github.com/SWENTapp/warnastrophy/wiki/Danger-Mode-Architecture)
+
 [Authentication Architecture](https://github.com/SWENTapp/warnastrophy/wiki/Authentication-Architecture)
 
 [Hybrid Repositories Architecture](https://github.com/SWENTapp/warnastrophy/wiki/Hybrid-Repositories-Architecture)
@@ -67,8 +69,6 @@ Warnastophy is intended for any user, but is especially useful for those living 
 [Speech-to-Text Service Architecture](https://github.com/SWENTapp/warnastrophy/wiki/Speech%E2%80%90to%E2%80%90Text-Service-Architecture)
 
 [Text-to-Speech Service Architecture](https://github.com/SWENTapp/warnastrophy/wiki/Text%E2%80%90to%E2%80%90Speech-Service-Architecture)
-
-[Danger Mode Architecture](https://github.com/SWENTapp/warnastrophy/wiki/Danger-Mode-Architecture)
 
 ## Credits
 Some sections of this documentation were generated using [ChatGPT](https://chatgpt.com/) and [Claude](https://claude.ai/), AI language models developed respectively by OpenAI and Anthropic, to improve readability and detail.
