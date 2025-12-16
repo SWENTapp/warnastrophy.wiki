@@ -1,0 +1,1 @@
+This page describes the architecture of Warnastrophy's vocal synthesis service (Text-to-speech), used for vocal communication and the audio alerts in danger mode.
