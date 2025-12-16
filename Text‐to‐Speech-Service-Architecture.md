@@ -727,3 +727,69 @@ T=3s    onDone("new_utteranceId")
 
 ### Scenario 5 : Initialization failed
 
+```
+T=0s    Service created
+        └─→ TextToSpeech(context, this)
+
+T=0.5s  onInit(ERROR)
+        ├─→ isInitialized = false
+        ├─→ errorMessage = "TTS initialization failed"
+        └─→ errorHandler.addError(TEXT_TO_SPEECH_ERROR)
+
+T=1s    speak("Test") called
+        ├─→ pendingText = "Test"
+        ├─→ textToSpeech = TextToSpeech(context, this)
+        └─→ Reset attempt
+
+T=1.5s  onInit(SUCCESS) -  Reset successful
+        └─→ `pendingText` synthesis
+```
+
+## Error handling
+
+### TTS Error types
+
+```kotlin
+// Codes d'erreur TextToSpeech
+TextToSpeech.ERROR = -1                      // Generic error
+TextToSpeech.ERROR_SYNTHESIS = -3            // Synthesis error
+TextToSpeech.ERROR_SERVICE = -4              // TTS service unavailable
+TextToSpeech.ERROR_OUTPUT = -5               // Audio output error
+TextToSpeech.ERROR_NETWORK = -6              // Network error
+TextToSpeech.ERROR_NETWORK_TIMEOUT = -7      // Network timeout
+TextToSpeech.ERROR_INVALID_REQUEST = -8      // Invalid request
+TextToSpeech.ERROR_NOT_INSTALLED_YET = -9    // TTS not installed
+```
+
+### Errors processing
+
+```kotlin
+override fun onError(utteranceId: String?, errorCode: Int) {
+    val errorMessage = when (errorCode) {
+        TextToSpeech.ERROR_SYNTHESIS -> "Speech synthesis failed"
+        TextToSpeech.ERROR_SERVICE -> "TTS service unavailable"
+        TextToSpeech.ERROR_OUTPUT -> "Audio output error"
+        TextToSpeech.ERROR_NETWORK -> "Network error"
+        TextToSpeech.ERROR_NETWORK_TIMEOUT -> "Network timeout"
+        TextToSpeech.ERROR_INVALID_REQUEST -> "Invalid request"
+        TextToSpeech.ERROR_NOT_INSTALLED_YET -> "TTS engine not installed"
+        else -> "Unknown TTS error: $errorCode"
+    }
+    
+    Log.e(TAG, "TTS Error: $errorMessage")
+    
+    _uiState.value = _uiState.value.copy(
+        rms = 0f,
+        errorMessage = errorMessage,
+        isSpeaking = false
+    )
+    
+    errorHandler.addErrorToScreen(
+        ErrorType.TEXT_TO_SPEECH_ERROR,
+        Screen.Communication
+    )
+    
+    // Stop and clean-up
+    destroy()
+}
+```
