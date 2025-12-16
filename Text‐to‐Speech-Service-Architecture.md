@@ -325,7 +325,7 @@ engine.speak(text, TextToSpeech.QUEUE_ADD, null, utteranceId)
 
 **In Warnastrophy**: `QUEUE_FLUSH` is used to ensure that emergency alerts are immediately audible.
 
-### 4. pendingText handling
+### 4. `pendingText` handling
 
 ```kotlin
 private var pendingText: String? = null
@@ -348,6 +348,79 @@ override fun onInit(status: Int) {
         pendingText?.let {
             speak(it)
             pendingText = null
+        }
+    }
+}
+```
+
+**`pendingText` scenario** : 
+
+```
+T=0s    Service created
+        └─→ TextToSpeech(context, this)
+            └─→ Asynchronous initialization...
+
+T=0.1s  speak("Emergency alert") called
+        ├─→ isInitialized = false
+        ├─→ pendingText = "Emergency alert"
+        └─→ return (no synthesis)
+
+T=0.5s  onInit(SUCCESS) called
+        ├─→ isInitialized = true
+        ├─→ Configure language, listener
+        ├─→ pendingText = "Emergency alert"
+        └─→ speak("Emergency alert")
+            ├─→ Synthesis completed
+            └─→ pendingText = null
+```
+
+### 5. Resources clean-up
+
+```kotlin
+override fun destroy() {
+    textToSpeech.stop()
+    _uiState.value = TextToSpeechUiState() // Reset state
+}
+
+fun shutdown() {
+    textToSpeech.shutdown()
+    isInitialized = false
+    pendingText = null
+    _uiState.value = TextToSpeechUiState()
+}
+```
+
+**Difference `destroy()` vs `shutdown()`** : 
+
+| Method | Action | Usage |
+|---------|--------|-------------|
+| `destroy()` |  Stops the on-going synthesis, resets state | Between two syntheses |
+| `shutdown()` | Completely frees the TTS engine | Final service's destruction |
+
+**Importance**: `shutdown()` must be called to release the system resources of the TTS engine.
+
+## Initialization in the application
+
+### `StateManagerService`
+
+```kotlin
+object StateManagerService {
+    lateinit var textToSpeechService: TextToSpeechServiceInterface
+    
+    fun init(context: Context) {
+        // ... other initializations
+        
+        //  Initializing the speech synthesis service  
+        textToSpeechService = TextToSpeechService(appContext, errorHandler)
+        
+        // ... other initializations
+    }
+    
+    fun shutdown() {
+        // ... cleaning-up other resources
+        
+        if (::textToSpeechService.isInitialized) {
+            (textToSpeechService as? TextToSpeechService)?.shutdown()
         }
     }
 }
