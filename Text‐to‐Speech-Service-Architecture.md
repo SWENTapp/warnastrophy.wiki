@@ -793,3 +793,96 @@ override fun onError(utteranceId: String?, errorCode: Int) {
     destroy()
 }
 ```
+
+### Fallback on error
+
+```kotlin
+class DangerModeOrchestrator {
+    private fun announceWithFallback(message: String) {
+        try {
+            ttsService.speak(message)
+            
+            // Check for errors after a short delay
+            viewModelScope.launch {
+                delay(500)
+                if (ttsService.uiState.value.errorMessage != null) {
+                    // Fallback : display visual notification
+                    showVisualNotification(message)
+                }
+            }
+        } catch (e: Exception) {
+            // Immediate fallback
+            showVisualNotification(message)
+        }
+    }
+}
+```
+
+## Advanced configuration
+
+### 1. Synthesis parameters
+
+```kotlin
+class TextToSpeechService {
+    fun configure(
+        pitch: Float = 1.0f,
+        speechRate: Float = 1.0f
+    ) {
+        if (isInitialized) {
+            textToSpeech.setPitch(pitch)
+            textToSpeech.setSpeechRate(speechRate)
+        }
+    }
+}
+```
+
+**Values** :
+- `pitch` : 0.5 to 2.0 (1.0 = normal)
+- `speechRate` : 0.5 to 2.0 (1.0 = normal)
+
+### 2. Multiple languages
+
+```kotlin
+fun setLanguage(locale: Locale): Boolean {
+    val result = textToSpeech.setLanguage(locale)
+    return when (result) {
+        TextToSpeech.LANG_AVAILABLE,
+        TextToSpeech.LANG_COUNTRY_AVAILABLE,
+        TextToSpeech.LANG_COUNTRY_VAR_AVAILABLE -> true
+        TextToSpeech.LANG_MISSING_DATA,
+        TextToSpeech.LANG_NOT_SUPPORTED -> {
+            Log.w(TAG, "Language not supported: $locale")
+            false
+        }
+        else -> false
+    }
+}
+```
+
+### 3. Synthesis with callback
+
+```kotlin
+fun speakWithCallback(
+    text: String,
+    onStart: () -> Unit,
+    onComplete: () -> Unit,
+    onError: (String) -> Unit
+) {
+    val listener = object : UtteranceProgressListener() {
+        override fun onStart(utteranceId: String?) {
+            onStart()
+        }
+        
+        override fun onDone(utteranceId: String?) {
+            onComplete()
+        }
+        
+        override fun onError(utteranceId: String?, errorCode: Int) {
+            onError("Error code: $errorCode")
+        }
+    }
+    
+    textToSpeech.setOnUtteranceProgressListener(listener)
+    speak(text)
+}
+```
