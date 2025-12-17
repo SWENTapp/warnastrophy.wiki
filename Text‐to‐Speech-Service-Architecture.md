@@ -1082,7 +1082,7 @@ fun speak(text: String) {
 // ❌ BAD
 class MyActivity : Activity() {
     private val tts = TextToSpeechService(this, ErrorHandler())
-    // Service never clean-up - memory leak !
+    // Service never cleaned-up - memory leak !
 }
 
 // ✅ GOOD
@@ -1101,7 +1101,7 @@ class MyActivity : Activity() {
 ```kotlin
 // ✅ GOOD - Emergency alerts
 fun announceEmergency(message: String) {
-    // QUEUE_FLUSH : interrompt immédiatement
+    // QUEUE_FLUSH : interrupts immediately
     textToSpeech.speak(message, TextToSpeech.QUEUE_FLUSH, null, id)
 }
 
