@@ -816,3 +816,26 @@ T=5s    delay(5s) ends in scheduleAlertCheck()
 ```
 
 ### Scenario 4 : Multiple hazards with priority
+
+```
+T=0s    User at the border of 2 hazards
+        ├─→ Hazard A: Earthquake, alertLevel = 7.5
+        └─→ Hazard B: Flood, alertLevel = 5.0
+
+T=0.1s  findHighestPriorityActiveHazard()
+        ├─→ Check Hazard A: INSIDE (alertLevel 7.5)
+        ├─→ Check Hazard B: INSIDE (alertLevel 5.0)
+        ├─→ Compares: 7.5 > 5.0
+        └─→ Return Hazard A (priority)
+
+T=0.1s  handleHazardEntry(Hazard A)
+        └─→ Starts timer for Hazard A only
+
+T=0.1s  cleanUpInactiveHazards(Hazard A)
+        └─→ Hazard B ignore (non priority)
+
+T=5.1s  Published alert for Hazard A only
+        └─→ "⚠️ Earthquake detected"
+
+[Single alert - priority hazard selected]
+```
