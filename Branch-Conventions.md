@@ -26,7 +26,7 @@
 
 3. ### **`refactor/`**
 
-   This prefix is used for tasks that involve maintenance or improvements to the codebase that don’t add new features or fix bugs. It can include things like refactoring, updating dependencies, or improving CI/CD pipelines.
+   This prefix is used for tasks that involve maintenance or improvements to the codebase that don’t add new features or fix bugs. It can include things like refactoring or updating dependencies.
 
    **Format:** `refactor/<short-description>`
 
@@ -36,7 +36,7 @@
 
 4. ### **`ci/`**
 
-   This prefix is used exclusively for testing CI/CD workflows. Branches with the ci/ prefix should be used to modify, test, and troubleshoot different workflow configurations without affecting other branches.
+   This prefix is used exclusively for CI/CD workflows. Branches with the ci/ prefix should be used to modify, test, and troubleshoot different workflow configurations without affecting other branches.
 
    **Format:** `ci/<short-description>`
 
