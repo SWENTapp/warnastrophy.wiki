@@ -654,3 +654,165 @@ GpsService.positionState     ─┘
                                       ▼
                                    UI/ViewModel
 ```
+
+## 5. `HazardTrackingService` - Optional tracking
+
+### Responsibilities
+
+- Monitor significant user movements
+- Trigger a refresh of hazards if movement > threshold
+- Optimize bandwidth consumption
+
+**Note**: In the current implementation, `RefreshHazardsIfMovedService` is not provided, so this service is optional/incomplete.
+
+```kotlin
+class HazardTrackingService(
+    private val gpsService: PositionService? = null,
+    private val refreshHazardsIfMoved: RefreshHazardsIfMovedService? = null
+) {
+    private var isTracking = false
+    
+    fun startTracking() {
+        if (isTracking) return
+        isTracking = true
+        
+        serviceScope.launch {
+            gpsService?.positionState?.collectLatest { positionState ->
+                val hazardLocation = Location(
+                    positionState.position.latitude,
+                    positionState.position.longitude
+                )
+                refreshHazardsIfMoved?.execute(hazardLocation)
+            }
+        }
+    }
+    
+    fun stopTracking() {
+        if (!isTracking) return
+        serviceScope.cancel()
+        isTracking = false
+    }
+}
+```
+
+## Usage scenarios
+
+### Scenario 1 : Application startup
+
+```
+T=0s    MainActivity.onCreate()
+        └─→ StateManagerService.init(context)
+
+T=0.1s  Initialisation des services Services initialization
+        ├─→ GpsService created
+        ├─→ HazardsService created
+        └─→ startHazardSubscription()
+
+T=0.5s  GPS obtains first position
+        ├─→ positionState emitted
+        └─→ Triggers combine flow
+
+T=0.5s  HazardsService starts fetch
+        ├─→ Calculate polygon around user
+        ├─→ Constructs GDACS URL
+        └─→ Partial fetch launched
+
+T=2s    API response received
+        ├─→ Parses 15 partial hazards
+        ├─→ fetcherState updated
+        └─→ UI displays pins on the map
+
+T=2s    Combine flow triggered
+        ├─→ HazardCheckerService created
+        └─→ checkAndPublishAlert() called
+
+T=2.1s  Geofencing check
+        ├─→ For each hazard:
+        │   ├─→ BBox check
+        │   └─→ [If in BBox] Point-in-Polygon
+        └─→ No active hazard → clearActiveAlert()
+
+T=3-15s Progressive completion
+        ├─→ For each hazard:
+        │   ├─→ Fetch detailed geometry
+        │   ├─→ Fetch article URL
+        │   └─→ Update hazard in fetcherState
+        └─→ UI is refined (displays polygons)
+
+T=10min Next fetch cycle
+        └─→ Repeat the process
+```
+
+### Scenario 2 : Entering a hazardous area
+
+```
+T=0s    User moves
+        └─→ GPS emits new positions
+
+T=5s    User enters bbox of a hazard
+        ├─→ checkAndPublishAlert() called
+        └─→ BBox check: INSIDE
+
+T=5.1s  Point-in-Polygon check
+        ├─→ User Point created
+        ├─→ affectedZone.contains(userPoint)
+        └─→ Result: TRUE
+
+T=5.1s  findHighestPriorityActiveHazard()
+        ├─→ Hazard "Earthquake Mexico" found
+        ├─→ alertLevel: 8.5
+        └─→ Returns this hazard
+
+T=5.1s  cleanUpInactiveHazards()
+        └─→ No previous hazard to clean-up
+
+T=5.1s  handleHazardEntry()
+        ├─→ hazardId = 12345
+        ├─→ Not in hazardEntryTimes
+        ├─→ hazardEntryTimes[12345] = now()
+        └─→ scheduleAlertCheck(hazard)
+
+T=5.1s  scheduleAlertCheck() starts
+        └─→ delay(5000ms)...
+
+T=10.1s Dwell-time elapsed
+        ├─→ User still in hazardEntryTimes
+        ├─→ StateManagerService.updateActiveHazard(hazard)
+        └─→ activeHazardFlow emits hazard
+
+T=10.1s DangerModeService observes the flow
+        ├─→ activatingHazard = hazard
+        ├─→ isActive = true
+        └─→ Automatically activates the Danger Mode
+
+T=10.2s UI displays alert
+        └─→ "⚠️ Earthquake detected in your area"
+```
+
+### Scenario 3 : Quick passage (< 5s)
+
+```
+T=0s    User enters in zone
+        ├─→ handleHazardEntry()
+        ├─→ hazardEntryTimes[12345] = now()
+        └─→ scheduleAlertCheck() → delay(5s)
+
+T=2s    User leaves the zone
+        ├─→ checkAndPublishAlert()
+        ├─→ findHighestPriorityActiveHazard() = null
+        └─→ cleanUpInactiveHazards(null)
+
+T=2s    cleanUpInactiveHazards()
+        ├─→ hazardsToClean = [12345]
+        ├─→ pendingAlertJobs[12345].cancel()
+        ├─→ pendingAlertJobs.remove(12345)
+        └─→ hazardEntryTimes.remove(12345)
+
+T=5s    delay(5s) ends in scheduleAlertCheck()
+        ├─→ hazardEntryTimes[12345] = null
+        └─→ No published alert
+
+[No alert - successfuly filtered]
+```
+
+### Scenario 4 : Multiple hazards with priority
