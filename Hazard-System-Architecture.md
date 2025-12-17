@@ -839,3 +839,425 @@ T=5.1s  Published alert for Hazard A only
 
 [Single alert - priority hazard selected]
 ```
+
+## Optimizations and performances
+
+### 1. BBox check before Point-in-Polygon
+
+**Performance gain**:
+- BBox: O(1) - 4 comparisons
+- Point-in-Polygon: O(n) where n = number of vertices
+
+**Example**:
+```
+Hazard with 5000 vertices
+- BBox check: ~10 ns
+- Point-in-Polygon: ~50 µs
+
+Without BBox: 50 µs × 100 hazards = 5 ms
+With BBox: (10 ns × 100) + (50 µs × 2) = 0.1 ms
+
+Gain: 50x faster
+```
+
+### 2. Two phases fetching
+
+**Phase 1**: Essential data only
+- 1 API request
+- ~500 KB of data
+- Fast parsing (centroid only)
+- Immediately responsive UI
+
+**Phase 2**: Progressive details
+- 3 requests per hazard
+- ~2 MB of data per hazard
+- Slow parsing (complex geometries)
+- UI gradually refined
+
+**Advantages**:
+- Time to first content: <1s vs >30s
+- Improved user experience
+- Optimized bandwidth
+
+### 3. API requests throttling
+
+```kotlin
+private var lastApiCall = TimeSource.Monotonic.markNow() - AppConfig.gdacsThrottleDelay
+
+private suspend fun httpGet(urlStr: String): String? {
+    // Guarantees a minimum of 1 second between requests
+    delay(AppConfig.gdacsThrottleDelay - lastApiCall.elapsedNow())
+    lastApiCall = TimeSource.Monotonic.markNow()
+    // ... HTTP request
+}
+```
+
+**Why ?**
+- Respect the limits of the GDACS API
+- Avoiding rate limiting (429 Too Many Requests)
+- Maintaining a good network citizen
+
+### 4. Android traffic tagging
+
+```kotlin
+TrafficStats.setThreadStatsTag(socketTag)
+// ... network request
+TrafficStats.clearThreadStatsTag()
+```
+
+**Advantages** : 
+- Network profiling in Android Studio
+- StrictMode violations detections
+- Performance issues debugging
+
+## Error handling
+
+### Error types
+
+```kotlin
+enum class ErrorType {
+    HAZARD_FETCHING_ERROR,  // API fetch failed
+    LOCATION_ERROR,          // GPS unavailable
+    LOCATION_NOT_GRANTED,    // Permission missing
+    PARSING_ERROR            // GeoJSON parsing failed
+}
+```
+
+### Processing in `HazardsService`
+
+```kotlin
+try {
+    val lastFetch = TimeSource.Monotonic.markNow()
+    
+    // Fetches and parses
+    _fetcherState.value = _fetcherState.value.copy(
+        hazards = fetchHazardsForLocation(wktPolygon),
+        isLoading = false
+    )
+    
+    // Completion
+    // ...
+    
+    // Success : clean-up error
+    errorHandler.clearErrorFromScreen(
+        ErrorType.HAZARD_FETCHING_ERROR,
+        Screen.Map
+    )
+    
+    delay(AppConfig.gdacsFetchDelay - lastFetch.elapsedNow())
+    
+} catch (e: Exception) {
+    Log.e("HazardsService", "Error fetching hazards", e)
+    
+    // Error : notify the user
+    errorHandler.addErrorToScreen(
+        ErrorType.HAZARD_FETCHING_ERROR,
+        Screen.Map
+    )
+    
+    _fetcherState.value = _fetcherState.value.copy(isLoading = false)
+}
+```
+
+### Fallback on error
+
+```kotlin
+// In case of API failure, retain previous hazards
+catch (e: Exception) {
+    Log.e(TAG, "Fetch failed", e)
+    errorHandler.addError(ErrorType.HAZARD_FETCHING_ERROR)
+    
+    // Do not reset fetcherState.hazards
+    // The previous data remain displayed
+    _fetcherState.value = _fetcherState.value.copy(isLoading = false)
+}
+```
+
+## Tests
+
+### Unit tests
+
+```kotlin
+@Test
+fun `parsePartialHazard filters non-current hazards`() {
+    // Given
+    val json = JSONObject("""
+        {
+            "properties": {
+                "iscurrent": false,
+                "eventid": 123
+            }
+        }
+    """)
+    
+    // When
+    val hazard = repository.parsePartialHazard(json)
+    
+    // Then
+    assertNull(hazard)
+}
+
+@Test
+fun `isInsideBBox returns true when inside`() {
+    // Given
+    val bbox = listOf(-10.0, -5.0, 10.0, 5.0)
+    
+    // When
+    val result = checker.isInsideBBox(0.0, 0.0, bbox)
+    
+    // Then
+    assertTrue(result)
+}
+
+@Test
+fun `findHighestPriorityActiveHazard selects highest alertLevel`() {
+    // Given
+    val hazard1 = Hazard(id = 1, alertLevel = 5.0, /* ... */)
+    val hazard2 = Hazard(id = 2, alertLevel = 8.0, /* ... */)
+    val checker = HazardCheckerService(listOf(hazard1, hazard2))
+    
+    // When
+    val result = checker.findHighestPriorityActiveHazard(lng, lat)
+    
+    // Then
+    assertEquals(2, result?.id)
+}
+```
+
+### Integration tests
+
+```kotlin
+@Test
+fun `full hazard detection flow`() = runTest {
+    // Given
+    val mockRepository = FakeHazardsRepository()
+    val mockGps = FakeGpsService()
+    val service = HazardsService(mockRepository, mockGps)
+    
+    // When
+    mockGps.setPosition(46.2044, 6.1432)
+    advanceTimeBy(100) // Trigger fetch
+    
+    val hazards = service.fetcherState.first().hazards
+    
+    // Then
+    assertTrue(hazards.isNotEmpty())
+    assertEquals("EQ", hazards[0].type)
+}
+
+@Test
+fun `dwell time prevents quick passage alerts`() = runTest {
+    // Given
+    val hazard = createTestHazard()
+    val checker = HazardCheckerService(listOf(hazard))
+    
+    // When - Entering zone
+    checker.checkAndPublishAlert(userLng, userLat)
+    advanceTimeBy(2000) // 2s only
+    
+    // When - Leaving zone
+    checker.checkAndPublishAlert(outsideLng, outsideLat)
+    advanceTimeBy(5000) // Dwell time complete
+    
+    // Then - No published alert
+    assertNull(StateManagerService.activeHazardFlow.value)
+}
+```
+
+### Performance tests
+
+```kotlin
+@Test
+fun `geofencing check under 10ms for 100 hazards`() {
+    // Given
+    val hazards = List(100) { createRandomHazard() }
+    val checker = HazardCheckerService(hazards)
+    
+    // When
+    val startTime = System.nanoTime()
+    runBlocking {
+        checker.checkAndPublishAlert(6.1432, 46.2044)
+    }
+    val elapsed = (System.nanoTime() - startTime) / 1_000_000
+    
+    // Then
+    assertTrue(elapsed < 10, "Check took ${elapsed}ms, expected <10ms")
+}
+```
+
+## Best practices
+
+### 1. Always clean-up resources
+
+```kotlin
+// ❌ BAD
+class MyActivity : Activity() {
+    private val hazardsService = HazardsService(...)
+    // Service never closed - coroutine leak !
+}
+
+// ✅ GOOD
+class MyActivity : Activity() {
+    private val hazardsService = HazardsService(...)
+    
+    override fun onDestroy() {
+        super.onDestroy()
+        hazardsService.close()
+    }
+}
+```
+
+### 2. Use `StateFlow` to observe hazards
+
+```kotlin
+// ✅ GOOD
+@Composable
+fun HazardsMap() {
+    val fetcherState by hazardsService.fetcherState.collectAsState()
+    
+    GoogleMap {
+        fetcherState.hazards.forEach { hazard ->
+            hazard.centroid?.let { centroid ->
+                Marker(position = centroid.toLatLng())
+            }
+        }
+    }
+}
+```
+
+### 3. Handle loading state
+
+```kotlin
+// ✅ GOOD
+@Composable
+fun HazardsList() {
+    val fetcherState by hazardsService.fetcherState.collectAsState()
+    
+    when {
+        fetcherState.isLoading -> CircularProgressIndicator()
+        fetcherState.hazards.isEmpty() -> Text("No hazards nearby")
+        else -> LazyColumn {
+            items(fetcherState.hazards) { hazard ->
+                HazardItem(hazard)
+            }
+        }
+    }
+}
+```
+
+### 4. Thread-safety for geofencing
+
+```kotlin
+// ✅ GOOD - Mutex usage
+private val hazardLock = Mutex()
+
+private suspend fun handleHazardEntry(hazard: Hazard) = hazardLock.withLock {
+    // Opérations thread-safe
+    hazardEntryTimes[hazard.id] = System.currentTimeMillis()
+}
+```
+
+### 5. Log the important events
+
+```kotlin
+// ✅ GOOD
+private suspend fun scheduleAlertCheck(hazard: Hazard) {
+    Log.d("HazardChecker", "Scheduling alert check for hazard ${hazard.id}")
+    
+    delay(HAZARD_TIME_THRESHOLD_MS)
+    
+    if (hazardEntryTimes.containsKey(hazard.id)) {
+        Log.i("HazardChecker", "Publishing alert for hazard ${hazard.id}")
+        StateManagerService.updateActiveHazard(hazard)
+    }
+}
+```
+
+## Complete sequence diagram
+
+```
+User    GPS      Hazards     API      Hazard      State
+       Svc      Service     GDACS    Checker     Manager
+ │      │          │          │          │           │
+ │ Move │          │          │          │           │
+ ├─────>│          │          │          │           │
+ │      │          │          │          │           │
+ │      │ Position │          │          │           │
+ │      │  Update  │          │          │           │
+ │      ├─────────>│          │          │           │
+ │      │          │          │          │           │
+ │      │          │ Calc     │          │           │
+ │      │          │ Polygon  │          │           │
+ │      │          │          │          │           │
+ │      │          │ HTTP GET │          │           │
+ │      │          ├─────────>│          │           │
+ │      │          │          │          │           │
+ │      │          │ GeoJSON  │          │           │
+ │      │          │<─────────┤          │           │
+ │      │          │          │          │           │
+ │      │          │ Parse    │          │           │
+ │      │          │ Partial  │          │           │
+ │      │          │          │          │           │
+ │      │          │ Emit     │          │           │
+ │      │          │ State    │          │           │
+ │      │          │          │          │           │
+ │      │          │ Complete │          │           │
+ │      │          │ (3 calls)│          │           │
+ │      │          ├─────────>│          │           │
+ │      │          │<─────────┤          │           │
+ │      │          │          │          │           │
+ │      │          │ Emit     │          │           │
+ │      │          │ Complete │          │           │
+ │      │          │          │          │           │
+ │      │ Position │          │          │           │
+ │      │  Update  │          │          │           │
+ │      ├─────────────────────┼─────────>│           │
+ │      │          │          │          │           │
+ │      │          │          │   BBox   │           │
+ │      │          │          │   Check  │           │
+ │      │          │          │          │           │
+ │      │          │          │  Point   │           │
+ │      │          │          │    in    │           │
+ │      │          │          │ Polygon  │           │
+ │      │          │          │          │           │
+ │      │          │          │  INSIDE  │           │
+ │      │          │          │          │           │
+ │      │          │          │ Record   │           │
+ │      │          │          │  Entry   │           │
+ │      │          │          │          │           │
+ │      │          │          │ delay(5s)│           │
+ │      │          │          │          │           │
+ │      │          │          │ Publish  │           │
+ │      │          │          │  Alert   │           │
+ │      │          │          ├─────────────────────>│
+ │      │          │          │          │           │
+ │      │          │          │          │ Notify    │
+ │      │          │          │          │ DangerMode│
+ │      │          │          │          │           │
+ │<──────────────────────────────────────┴───────────┘
+ │      │          │  ⚠️ ALERT DISPLAYED │           │
+```
+
+## Summary
+
+The Warnastrophy Hazards system is a sophisticated architecture that:
+
+1. **Periodically fetches** data from the GDACS API with throttling
+2. **Parses in two phases** for a responsive UI
+3. **Uses JTS** for robust geometric calculations
+4. **Implements geofencing** with BBox check + Point-in-Polygon
+5. **Manages priority** of multiple hazards via alertLevel
+6. **Applies dwell-time** to filter GPS drift
+7. **Coordinates via StateFlow** for a reactive architecture
+8. **Optimizes performance** with efficient algorithms
+
+The system ensures that the user is reliably and consistently alerted when entering a hazardous area, while minimizing false alerts and optimizing network and CPU resource usage.
+
+## Resources
+
+- [GDACS API Documentation](https://www.gdacs.org/resources.aspx)
+- [JTS Topology Suite](https://locationtech.github.io/jts/)
+- [GeoJSON Specification](https://geojson.org/)
+- [Android Location Services](https://developer.android.com/training/location)
+- [Point-in-Polygon Algorithms](https://en.wikipedia.org/wiki/Point_in_polygon)
+- [Well-Known Text (WKT)](https://en.wikipedia.org/wiki/Well-known_text_representation_of_geometry)
