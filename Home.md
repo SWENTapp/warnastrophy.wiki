@@ -58,7 +58,7 @@ Warnastophy is intended for any user, but is especially useful for those living 
 ## Figma
 [Figma mockup](https://www.figma.com/team_invite/redeem/NSv7YeZKUNalLSsFQN0U6O)
 ## Architecture
-[Architecture Diagram](https://github.com/user-attachments/assets/567518f7-10b5-45b8-a115-bc8195c0fd60)
+![Alt Text]<img width="1360" height="1109" alt="image" src="https://github.com/user-attachments/assets/0e8f2f78-5fe6-4ca9-a629-598a92463f60" />
 
 [Hazard System Architecture](https://github.com/SWENTapp/warnastrophy/wiki/Hazard-System-Architecture)
 
