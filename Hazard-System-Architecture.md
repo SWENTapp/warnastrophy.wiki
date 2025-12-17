@@ -263,3 +263,394 @@ override suspend fun completeParsingOf(hazard: Hazard): Hazard? {
     }
 }
 ```
+
+### Requests throttling
+
+```kotlin
+private var lastApiCall = TimeSource.Monotonic.markNow() - AppConfig.gdacsThrottleDelay
+
+private suspend fun httpGet(urlStr: String): String? {
+    // Throttle : wait at least 1 second between requests
+    delay(AppConfig.gdacsThrottleDelay - lastApiCall.elapsedNow())
+    lastApiCall = TimeSource.Monotonic.markNow()
+    
+    // Tag network traffic for Android profiling
+    val previousTag = TrafficStats.getThreadStatsTag()
+    TrafficStats.setThreadStatsTag(socketTag)
+    
+    return try {
+        val url = URL(urlStr)
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            setRequestProperty("Accept", "application/json")
+            connectTimeout = HTTP_TIMEOUT
+            readTimeout = HTTP_TIMEOUT
+        }
+        
+        try {
+            when (conn.responseCode) {
+                in 200..299 -> {
+                    BufferedReader(InputStreamReader(conn.inputStream))
+                        .use { it.readText() }
+                }
+                404 -> null
+                else -> {
+                    throw IOException("HTTP GET failed with response code")
+                }
+            }
+        } finally {
+            conn.disconnect()
+        }
+    } finally {
+        // Restore traffic tag
+        if (previousTag == 0) {
+            TrafficStats.clearThreadStatsTag()
+        } else {
+            TrafficStats.setThreadStatsTag(previousTag)
+        }
+    }
+}
+```
+
+### Parsing GeoJSON with JTS
+
+```kotlin
+object GeometryParser {
+    /**
+     * Converts a GeoJSON string to a JTS Geometry object.
+     * Supports Point, Polygon, MultiPolygon.
+     */
+    fun convertRawGeoJsonGeometryToJTS(geoJsonGeometryString: String): Geometry? {
+        return try {
+            val jtsReader = GeoJsonReader()
+            jtsReader.read(geoJsonGeometryString)
+        } catch (e: ParseException) {
+            System.err.println("JTS Parsing Error: ${e.message}")
+            null
+        }
+    }
+    
+     /**
+     * Converts a JTS Geometry to a list of Locations.
+     * Used to display hazards on the map.
+     */
+    fun jtsGeometryToLatLngList(jtsGeometry: Geometry): List<Location>? {
+        if (jtsGeometry.isEmpty) return null
+        
+        val coordinates: Array<Coordinate> = when (jtsGeometry.geometryType) {
+            "Point" -> arrayOf((jtsGeometry as Point).coordinate)
+            
+            "Polygon" -> {
+                (jtsGeometry as Polygon).exteriorRing.coordinates
+            }
+            
+            "MultiPolygon" -> {
+                val mp = jtsGeometry as MultiPolygon
+                if (mp.numGeometries == 0) return null
+                val firstPoly = mp.getGeometryN(0) as? Polygon
+                firstPoly?.exteriorRing?.coordinates ?: return null
+            }
+            
+            else -> {
+                System.err.println("Unsupported Geometry type")
+                return null
+            }
+        }
+        
+        return coordinates.map { coord ->
+            Location(latitude = coord.y, longitude = coord.x)
+        }
+    }
+}
+```
+
+## 3. `HazardCheckerService` - Geofencing
+
+### Responsibilities
+
+- Check if the user is in a hazardous area
+- Implement dwell time (minimum residence time)
+- Manage hazard priority (alertLevel)
+- Publish alerts via `StateManagerService`
+
+### Geofencing algorithm
+
+```
+┌─────────────────────────────────────┐
+│ For each GPS position:              │
+│                                     │
+│ 1. Find highest priority hazard     │
+│    ├─ BBox check (rapide)           │
+│    └─ Point-in-Polygon (précis)     │
+│                                     │
+│ 2. Clean up inactive hazards        │
+│    └─ Cancel pending jobs           │
+│                                     │
+│ 3. Handle entry for active hazard   │
+│    ├─ If new entry:                 │
+│    │  ├─ Record entry time          │
+│    │  └─ Schedule alert check       │
+│    └─ If already inside:            │
+│       └─ Keep existing timer        │
+│                                     │
+│ 4. After dwell time (5s):           │
+│    └─ Publish alert                 │
+└─────────────────────────────────────┘
+```
+
+### Two-step verification
+
+#### Step 1 : BBox check (fast)
+
+```kotlin
+private fun isInsideBBox(lng: Double, lat: Double, bbox: List<Double>): Boolean {
+    // bbox = [minLon, minLat, maxLon, maxLat]
+    val envelope = Envelope(bbox[0], bbox[2], bbox[1], bbox[3])
+    return envelope.contains(lng, lat)
+}
+```
+
+**Why BBox first ?**
+- Extremely fast (4 comparisons)
+- Eliminates 99% of false negatives
+- Avoids costly Point-in-Polygon calculations
+
+#### Step 2: Point-in-Polygon (precise)
+
+```kotlin
+private fun isInsideMultiPolygon(
+    lat: Double,
+    lng: Double,
+    affectedZone: Geometry
+): Boolean {
+    if (affectedZone.isEmpty) return false
+    
+    val userCoordinate = Coordinate(lng, lat)
+    val userPoint: Point = geometryFactory.createPoint(userCoordinate)
+    
+    // Robust JTS algorithm
+    return affectedZone.contains(userPoint)
+}
+```
+
+**JTS algorithm** : 
+- Ray casting algorithm
+- Handles concave polygons
+- Handles `MultiPolygon`
+- Handles holes in the polygons
+
+### Hazards priority
+
+```kotlin
+private fun findHighestPriorityActiveHazard(
+    userLng: Double,
+    userLat: Double
+): Hazard? {
+    var highestPriorityHazard: Hazard? = null
+    
+    for (hazard in allHazards) {
+        // 1. BBox check
+        if (hazard.bbox != null && isInsideBBox(userLng, userLat, hazard.bbox)) {
+            
+            // 2. Polygon check
+            if (hazard.affectedZone == null) continue
+            if (isInsideMultiPolygon(userLat, userLng, hazard.affectedZone)) {
+                
+                // 3. Priority comparison
+                if (highestPriorityHazard == null ||
+                    (hazard.alertLevel ?: 0.0) > (highestPriorityHazard.alertLevel ?: 0.0)
+                ) {
+                    highestPriorityHazard = hazard
+                }
+            }
+        }
+    }
+    
+    return highestPriorityHazard
+}
+```
+
+**Priority logic** : 
+
+- If there are multiple hazards simultaneously
+- Select the one with the highest `alertLevel`
+- Ignore the others
+
+### Dwell-time (residence time)
+
+```kotlin
+private val HAZARD_TIME_THRESHOLD_MS = 5000L  // 5 seconds
+
+// State : Hazard ID → Entry Time
+private val hazardEntryTimes = mutableMapOf<Int, Long>()
+
+// Pending jobs : Hazard ID → Job
+private val pendingAlertJobs = mutableMapOf<Int, Job>()
+
+private suspend fun handleHazardEntry(hazard: Hazard) = hazardLock.withLock {
+    val hazardId = hazard.id ?: return
+    val currentTime = System.currentTimeMillis()
+    
+    // New entry
+    if (!hazardEntryTimes.containsKey(hazardId)) {
+        hazardEntryTimes[hazardId] = currentTime
+        scheduleAlertCheck(hazard)
+    }
+    // Already inside : do nothing (timer continues)
+}
+
+private suspend fun scheduleAlertCheck(hazard: Hazard) {
+    val hazardId = hazard.id ?: return
+    
+    // Cancel previous job (rare)
+    pendingAlertJobs[hazardId]?.cancel()
+    
+    // Wait for dwell time
+    delay(HAZARD_TIME_THRESHOLD_MS)
+    
+    // Check that the user is still inside
+    val currentEntryTime = hazardEntryTimes[hazardId]
+    if (currentEntryTime != null) {
+        // Time elapsed AND not canceled → Publish alert
+        Log.d("HazardChecker", "User has dwelled inside hazard ID: $hazardId")
+        StateManagerService.updateActiveHazard(hazard)
+    }
+    
+    // Clean-up
+    pendingAlertJobs.remove(hazardId)
+}
+```
+
+**Why the dwell-time ?**
+- Filter false alerts caused by GPS drift
+- Avoid alerts during fast movements
+- Stabilize notifications
+
+### Inactive hazards clean-up
+
+```kotlin
+private suspend fun cleanUpInactiveHazards(currentActiveHazard: Hazard?) {
+    val currentHazardId = currentActiveHazard?.id
+    
+    hazardLock.withLock {
+        // Hazards to be cleaned up = all except current
+        val hazardsToClean = hazardEntryTimes.keys - setOfNotNull(currentHazardId)
+        
+        hazardsToClean.forEach { hazardId ->
+            // 1. Cancel the pending job
+            pendingAlertJobs[hazardId]?.cancel()
+            pendingAlertJobs.remove(hazardId)
+            
+            // 2. Delete entry time
+            hazardEntryTimes.remove(hazardId)
+            
+            // 3. Clean-up the active alert if necessary
+            if (StateManagerService.activeHazardFlow.value?.id == hazardId) {
+                StateManagerService.clearActiveAlert()
+            }
+        }
+    }
+}
+```
+
+## 4. `StateManagerService` - Orchestration
+
+### Responsibilities
+
+- Initialize all services at startup
+- Expose the global `activeHazardFlow`
+- Coordinate HazardsService and HazardCheckerService
+- Manage the lifecycle of services
+
+### Central alert flow
+
+```kotlin
+object StateManagerService {
+    private val _activeHazardFlow = MutableStateFlow<Hazard?>(null)
+    val activeHazardFlow: StateFlow<Hazard?> = _activeHazardFlow.asStateFlow()
+    
+    /**
+     * Called by HazardCheckerService to publish an alert.
+     * Thread-safe and instantly notifies all observers.
+     */
+    fun updateActiveHazard(hazard: Hazard?) {
+        if (_activeHazardFlow.value != hazard) {
+            _activeHazardFlow.value = hazard
+        }
+    }
+    
+    /**
+     * Allows the user or system to dismiss the alert.
+     */
+    fun clearActiveAlert() {
+        if (_activeHazardFlow.value != null) {
+            _activeHazardFlow.value = null
+        }
+    }
+}
+```
+
+### Service coordination
+
+```kotlin
+fun init(context: Context) {
+    // ... other initializations
+    
+    // 1. GPS Service
+    gpsService = GpsService(locationClient, errorHandler)
+    
+    // 2. Hazards Service (fetching)
+    hazardsService = HazardsService(
+        HazardRepositoryProvider.repository,
+        gpsService,
+        errorHandler
+    )
+    
+    // 3. Hazard Checker (geofencing)
+    startHazardSubscription()
+}
+
+private fun startHazardSubscription() {
+    serviceScope.launch {
+        kotlinx.coroutines.flow.combine(
+            hazardsService.fetcherState,
+            gpsService.positionState
+        ) { fetcherState, positionState ->
+            fetcherState to positionState
+        }
+        .collect { (fetcherState, positionState) ->
+            // Cancel the previous job
+            hazardCheckerJob?.cancel()
+            
+            // Launch new check
+            hazardCheckerJob = hazardCheckerScope.launch {
+                HazardCheckerService(
+                    fetcherState.hazards,
+                    Dispatchers.Main,
+                    hazardCheckerScope
+                ).checkAndPublishAlert(
+                    positionState.position.longitude,
+                    positionState.position.latitude
+                )
+            }
+        }
+    }
+}
+```
+
+**Data flow** : 
+
+```
+HazardsService.fetcherState  ─┐
+                              ├─→ combines ─→ HazardCheckerService
+GpsService.positionState     ─┘
+                                      │
+                                      ▼
+                            StateManagerService.activeHazardFlow
+                                      │
+                                      ▼
+                              DangerModeService
+                                      │
+                                      ▼
+                                   UI/ViewModel
+```
